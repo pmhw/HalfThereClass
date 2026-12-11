@@ -3,7 +3,7 @@ import { join } from 'path';
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, OnModuleInit, StreamableFile, UnauthorizedException, forwardRef } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { randomBytes, randomUUID } from 'crypto';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '@/common/prisma/prisma.service';
@@ -1861,20 +1861,17 @@ export class AdminService implements OnModuleInit {
       }
 
       if (existsSync(join(packageDir, 'www'))) {
-        rmSync(join(root, 'www'), { recursive: true, force: true });
-        cpSync(join(packageDir, 'www'), join(root, 'www'), { recursive: true });
+        this.replaceInstallPath(join(packageDir, 'www'), join(root, 'www'), root);
       }
       if (existsSync(join(packageDir, 'www-mobile'))) {
-        rmSync(join(root, 'www-mobile'), { recursive: true, force: true });
-        cpSync(join(packageDir, 'www-mobile'), join(root, 'www-mobile'), { recursive: true });
+        this.replaceInstallPath(join(packageDir, 'www-mobile'), join(root, 'www-mobile'), root);
       }
       mkdirSync(join(root, 'backend'), { recursive: true });
       for (const name of ['dist', 'assets', 'public', 'package.json', 'package-lock.json', '.env.example', 'nest-cli.json', 'tsconfig.json', 'VERSION', 'dev-impersonate.key']) {
         const from = join(packageDir, 'backend', name);
         const to = join(root, 'backend', name);
         if (!existsSync(from)) continue;
-        rmSync(to, { recursive: true, force: true });
-        cpSync(from, to, { recursive: true });
+        this.replaceInstallPath(from, to, root);
       }
       if (existsSync(join(packageDir, 'backend', 'prisma'))) {
         mkdirSync(join(root, 'backend', 'prisma'), { recursive: true });
@@ -1882,17 +1879,16 @@ export class AdminService implements OnModuleInit {
           if (name !== 'init.db' && /\.db($|-journal$|-wal$|-shm$)/.test(name)) continue;
           const from = join(packageDir, 'backend', 'prisma', name);
           const to = join(root, 'backend', 'prisma', name);
-          rmSync(to, { recursive: true, force: true });
-          cpSync(from, to, { recursive: true });
+          this.replaceInstallPath(from, to, root);
         }
       }
       for (const name of ['VERSION', 'start.sh', 'install.sh', 'README-SERVER.md']) {
         const from = join(packageDir, name);
         if (!existsSync(from)) continue;
-        copyFileSync(from, join(root, name));
+        this.replaceInstallPath(from, join(root, name), root);
       }
       if (existsSync(join(packageDir, 'systemd'))) {
-        cpSync(join(packageDir, 'systemd'), join(root, 'systemd'), { recursive: true });
+        this.replaceInstallPath(join(packageDir, 'systemd'), join(root, 'systemd'), root);
       }
       if (envBackup) writeFileSync(keepEnv, envBackup);
 
@@ -1957,6 +1953,49 @@ export class AdminService implements OnModuleInit {
     if (existsSync(service)) return readFileSync(service, 'utf8').includes('migrate deploy');
     const startSh = join(root, 'start.sh');
     return existsSync(startSh) && readFileSync(startSh, 'utf8').includes('migrate deploy');
+  }
+
+  /**
+   * 安装包解压或迁移若用 root 跑过，halfthere 删不掉旧文件（EACCES）。
+   * 先尝试免密 sudo 把安装目录交回当前用户，再换一次。
+   */
+  private replaceInstallPath(from: string, to: string, root: string) {
+    const run = () => {
+      rmSync(to, { recursive: true, force: true });
+      if (statSync(from).isDirectory()) cpSync(from, to, { recursive: true });
+      else copyFileSync(from, to);
+    };
+    try {
+      run();
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code !== 'EACCES' && code !== 'EPERM') throw error;
+      if (this.reclaimInstallOwnership(root)) {
+        run();
+        return;
+      }
+      const owner = this.installOwnerName();
+      throw new BadRequestException(
+        `没有权限替换 ${to}。请在服务器执行：sudo chown -R ${owner}:${owner} ${root} ，然后重新点更新。先不要重启服务。`,
+      );
+    }
+  }
+
+  private installOwnerName() {
+    if (process.platform === 'win32') return 'halfthere';
+    const result = spawnSync('id', ['-un'], { encoding: 'utf8' });
+    const name = String(result.stdout || '').trim();
+    return name || 'halfthere';
+  }
+
+  private reclaimInstallOwnership(root: string) {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return false;
+    const user = this.installOwnerName();
+    const groupResult = spawnSync('id', ['-gn'], { encoding: 'utf8' });
+    const group = String(groupResult.stdout || '').trim() || user;
+    const chownBin = existsSync('/usr/bin/chown') ? '/usr/bin/chown' : '/bin/chown';
+    const result = spawnSync('sudo', ['-n', chownBin, '-R', `${user}:${group}`, root], { encoding: 'utf8' });
+    return result.status === 0;
   }
 
   private runCommand(command: string, cwd: string) {

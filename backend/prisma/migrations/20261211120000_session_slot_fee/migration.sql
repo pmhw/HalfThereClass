@@ -27,7 +27,12 @@ SET "start_time" = (
   LIMIT 1
 )
 WHERE "start_time" = ''
-  AND "session_income_id" IS NOT NULL;
+  AND "session_income_id" IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM "session_incomes" si
+    WHERE si."id" = "profit_records"."session_income_id"
+      AND si."start_time" != ''
+  );
 
 UPDATE "profit_records"
 SET "start_time" = (

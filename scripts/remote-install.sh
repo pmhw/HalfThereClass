@@ -671,6 +671,12 @@ exec ${node_bin} --enable-source-maps dist/src/main.js
 EOF
   chmod +x "${INSTALL_DIR}/start.sh"
 
+  # 后台在线更新以 APP_USER 运行。若安装目录里有 root 留下的文件，允许它免密把目录收回自己，避免 EACCES。
+  cat > "/etc/sudoers.d/halfthereclass-update" <<EOF
+${APP_USER} ALL=(root) NOPASSWD: /bin/chown -R ${APP_USER}\\:${APP_USER} ${INSTALL_DIR}, /usr/bin/chown -R ${APP_USER}\\:${APP_USER} ${INSTALL_DIR}
+EOF
+  chmod 440 "/etc/sudoers.d/halfthereclass-update"
+
   chown -R "${APP_USER}:${APP_USER}" "${INSTALL_DIR}"
   systemctl daemon-reload
   systemctl enable "${SERVICE_NAME}"

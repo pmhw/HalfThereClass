@@ -213,7 +213,12 @@ export class PrismaService
           WHERE si."id" = "profit_records"."session_income_id" AND si."start_time" != ''
           LIMIT 1
         )
-        WHERE "start_time" = '' AND "session_income_id" IS NOT NULL`);
+        WHERE "start_time" = ''
+          AND "session_income_id" IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM "session_incomes" si
+            WHERE si."id" = "profit_records"."session_income_id" AND si."start_time" != ''
+          )`);
       await this.$executeRawUnsafe(`UPDATE "profit_records"
         SET "start_time" = (
           SELECT substr(cs."start_time", 1, 5)
