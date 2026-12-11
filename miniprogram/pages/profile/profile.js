@@ -8,6 +8,7 @@ Page({
     avatar: '',
     avatarLocal: false,
     loading: false,
+    certName: '',
   },
 
   onLoad() {
@@ -22,7 +23,12 @@ Page({
       nickname: userInfo.nickname || '',
       avatar: authService.assetUrl(userInfo.avatar),
       avatarLocal: false,
+      certName: userInfo.certRealName || '',
     });
+    userService.getCert().then((cert) => {
+      const certName = cert && cert.realName ? String(cert.realName) : '';
+      if (certName) this.setData({ certName });
+    }).catch(() => {});
   },
 
   onNicknameInput(e) {
@@ -67,6 +73,7 @@ Page({
         ...result,
         nickname,
         avatar,
+        certRealName: (result && result.certRealName) || this.data.certName || '',
       });
       wx.showToast({ title: '保存成功', icon: 'success' });
       setTimeout(() => wx.navigateBack(), 1000);

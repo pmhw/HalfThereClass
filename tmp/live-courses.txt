@@ -1,0 +1,17 @@
+count=16 total={'page': 1, 'pageSize': 100, 'total': 16, 'totalPages': 1}
+id=33 teacherId=26 org=None openGrab=False sem=2 seats=0 title=花样数独-上实附小 teacher=白惠娟
+id=32 teacherId=25 org=None openGrab=False sem=2 seats=0 title=AMC-12 teacher=夏羽昕
+id=31 teacherId=None org=None openGrab=False sem=2 seats=1 title=科学实验-6a teacher=
+id=30 teacherId=27 org=None openGrab=False sem=2 seats=0 title=无人机 teacher=皇富涛
+id=29 teacherId=23 org=None openGrab=False sem=2 seats=0 title=天筑梦-2 teacher=卢克森
+id=28 teacherId=23 org=None openGrab=False sem=2 seats=0 title=人工智能 (AIGC) teacher=卢克森
+id=27 teacherId=None org=None openGrab=False sem=2 seats=1 title=综合模型-7 teacher=
+id=26 teacherId=23 org=None openGrab=False sem=2 seats=0 title=花样数独 teacher=卢克森
+id=25 teacherId=23 org=None openGrab=False sem=2 seats=0 title=SETAM科学实验-2C teacher=卢克森
+id=24 teacherId=23 org=None openGrab=False sem=2 seats=0 title=SETAM科学实验-1b teacher=卢克森
+id=23 teacherId=35 org=None openGrab=False sem=2 seats=0 title=SETAM科学实验-6 teacher=范耐茜
+id=22 teacherId=23 org=None openGrab=False sem=2 seats=0 title=SETAM科学实验-1 teacher=卢克森
+id=21 teacherId=29 org=None openGrab=False sem=2 seats=0 title=SETAM科学实验(三年级，上) teacher=王艳南
+id=19 teacherId=34 org=None openGrab=False sem=2 seats=0 title=STEAM科学实验 teacher=丁文娜
+id=18 teacherId=30 org=None openGrab=False sem=2 seats=0 title=AMC10-B teacher=张其安
+id=17 teacherId=31 org=None openGrab=False sem=2 seats=0 title=AMC10-A teacher=余威韬

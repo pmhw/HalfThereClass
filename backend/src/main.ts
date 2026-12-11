@@ -12,6 +12,14 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 import { ensureAdminEntry, ensureJwtSecret } from './common/security';
 import { PrismaService } from './common/prisma/prisma.service';
 
+function resolvePublic() {
+  const candidates = [
+    join(process.cwd(), 'public'),
+    join(process.cwd(), '..', 'public'),
+  ];
+  return candidates.find((dir) => existsSync(dir)) || null;
+}
+
 function resolveWww() {
   const candidates = [
     join(process.cwd(), 'www'),
@@ -117,15 +125,21 @@ function amapServiceProxy(prisma: PrismaService) {
   };
 }
 
+// 模块加载后立刻保证密钥可用，供 JwtModule.registerAsync 在 create 时读取
+ensureJwtSecret();
+
 async function bootstrap() {
   ensureJwtSecret();
   const adminEntry = ensureAdminEntry();
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // 让 SIGTERM/SIGINT 走到 Prisma WAL checkpoint，避免部署重启丢未落盘数据
+  app.enableShutdownHooks();
   const uploadsRoot = join(process.cwd(), 'uploads');
 
-  // 仅公开头像；证件与签名需登录；备份/更新包不对外静态暴露
+  // 仅公开头像与服务文章图；证件与签名需登录；备份/更新包不对外静态暴露
   app.useStaticAssets(join(uploadsRoot, 'avatars'), { prefix: '/uploads/avatars/' });
+  app.useStaticAssets(join(uploadsRoot, 'services'), { prefix: '/uploads/services/' });
   app.use('/uploads/certs', requireUploadAuth);
   app.useStaticAssets(join(uploadsRoot, 'certs'), { prefix: '/uploads/certs/' });
   app.use('/uploads/signs', requireUploadAuth);
@@ -147,6 +161,16 @@ async function bootstrap() {
   const mobileWww = resolveMobileWww();
   if (mobileWww) {
     app.useStaticAssets(mobileWww, { prefix: '/m/', index: false });
+  }
+  const publicDir = resolvePublic();
+  if (publicDir) {
+    app.useStaticAssets(publicDir, {
+      prefix: '/',
+      index: false,
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'no-store');
+      },
+    });
   }
 
   app.setGlobalPrefix('api');
@@ -194,6 +218,18 @@ async function bootstrap() {
   }
 
   const server = app.getHttpAdapter().getInstance();
+
+  // 微信小程序 / 公众号域名校验文件：必须能用 https://域名/文件名.txt 直接打开
+  server.get(/^\/[A-Za-z0-9_-]+\.txt$/, (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const name = String(req.path || '').replace(/^\//, '');
+    if (!publicDir) return next();
+    const file = join(publicDir, name);
+    if (!existsSync(file)) return next();
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(readFileSync(file, 'utf8'));
+  });
 
   if (mobileWww) {
     server.get(/^\/m(?:\/.*)?$/, (req, res, next) => {

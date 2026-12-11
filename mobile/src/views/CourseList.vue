@@ -81,7 +81,7 @@ async function loadCourses(refresh) {
   if (keyword.value.trim()) params.keyword = keyword.value.trim();
   try {
     const result = await getCourseList(params);
-    const list = result.list || [];
+    const list = (result.list || []).filter((item) => item && !item.teacherId && item.openGrab !== false);
     courseList.value = refresh ? list : courseList.value.concat(list);
     page.value = (result.pagination?.page || nextPage) + 1;
     noMore.value = (result.pagination?.page || 1) >= (result.pagination?.totalPages || 1);

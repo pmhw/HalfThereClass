@@ -525,6 +525,20 @@ export class AdminController {
     return this.adminService.copyCourses(body?.ids || [], req.admin);
   }
 
+  @SchoolPerm('course.list', 'course.term')
+  @Post('courses/copy-to-semester')
+  @ApiOperation({ summary: '复制到目标学期（不绑老师、默认下架，课表需重配）' })
+  copyCoursesToSemester(
+    @Req() req: any,
+    @Body() body: { ids?: number[]; semesterId?: number },
+  ) {
+    return this.scheduleService.copyCoursesToSemester(
+      body?.ids || [],
+      Number(body?.semesterId),
+      req.admin,
+    );
+  }
+
   @SchoolPerm('course.list', 'course.term', 'course.assign')
   @Get('teachers')
   @ApiOperation({ summary: '可选老师' })

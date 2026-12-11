@@ -1,3 +1,4 @@
+<nav-bar title="登记调课"></nav-bar>
 <view class="page">
   <view class="title">登记调课</view>
   <view class="sub">任课老师登记后，课表会自动改掉这一天。周六周日、节假日也可以调课或加课。</view>

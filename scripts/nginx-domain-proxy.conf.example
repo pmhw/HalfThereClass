@@ -13,6 +13,15 @@ server {
 
     client_max_body_size 50m;
 
+    # 微信域名校验：浏览器打开 https://t.wisonenerge.com/DhPVt3UeJA.txt
+    # 应看到一行 26bd4f7e886814f1692510ec56a35418（也可不配此项，由 Node 从 backend/public 返回）
+    location = /DhPVt3UeJA.txt {
+        default_type text/plain;
+        add_header Cache-Control "no-store";
+        charset utf-8;
+        return 200 "26bd4f7e886814f1692510ec56a35418";
+    }
+
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_http_version 1.1;

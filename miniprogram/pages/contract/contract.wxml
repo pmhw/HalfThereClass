@@ -1,4 +1,5 @@
 <view class="page">
+  <nav-bar title="签订合同" bg="#eef2f7"></nav-bar>
   <view class="tip" wx:if="{{paper.tip && loaded && !wrongTeacher}}">{{paper.tip}}</view>
 
   <view class="card wait" wx:if="{{wrongTeacher}}">
@@ -10,7 +11,7 @@
     <view class="badge amber">审核中</view>
     <view class="h">签名已提交</view>
     <view class="sub">{{paper.tip || '管理员审核通过后，本学期合同生效，预分配课程将自动解锁。'}}</view>
-    <button class="btn btn-block" bindtap="exportPdf">导出已提交合同</button>
+    <button class="btn btn-block" bindtap="exportPdf">导出 PDF 并分享</button>
   </view>
 
   <view class="card done" wx:elif="{{paper.signed}}">
@@ -28,7 +29,7 @@
       <view class="sign-label">我的签名</view>
       <image class="sign-img" src="{{signUrl}}" mode="aspectFit"></image>
     </view>
-    <button class="btn btn-primary btn-block" bindtap="exportPdf">导出 PDF</button>
+    <button class="btn btn-primary btn-block" bindtap="exportPdf">导出 PDF 并分享</button>
     <view wx:if="{{paper.history.length}}" class="history">
       <view class="annex-title">历史已签合同</view>
       <view
@@ -39,7 +40,7 @@
         bindtap="exportPdf"
       >
         <text>{{item.status}} · {{item.signedAt || ''}}</text>
-        <text class="link">导出</text>
+        <text class="link">导出 PDF</text>
       </view>
     </view>
   </view>

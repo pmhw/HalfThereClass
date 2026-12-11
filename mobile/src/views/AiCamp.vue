@@ -1,5 +1,5 @@
 <template>
-  <div class="camp" :class="{ 'is-toc': !chapter }">
+  <div class="camp" :class="{ 'is-toc': !chapter && !isShare, 'is-share': isShare }">
     <header class="hero">
       <div class="hero-bg" />
       <div class="orbs">
@@ -27,7 +27,29 @@
     </header>
 
     <main class="sheet">
-      <template v-if="!chapter">
+      <template v-if="isShare">
+        <button type="button" class="cover" @click="preview('image1.jpg', CAMP.title)">
+          <img :src="media('image1.jpg')" :alt="CAMP.title" />
+        </button>
+        <div class="kpis">
+          <div class="kpi"><b>3 天</b><span>6 小时</span></div>
+          <div class="kpi"><b>零基础</b><span>免编程</span></div>
+          <div class="kpi"><b>3–4 人</b><span>小组科研</span></div>
+          <div class="kpi"><b>完整闭环</b><span>问题到路演</span></div>
+        </div>
+        <div class="share-days">
+          <div v-for="item in dayChapters" :key="item.id" class="share-day">
+            <b>{{ dayLabel(item) }}</b>
+            <span>{{ item.brief }}</span>
+          </div>
+        </div>
+        <p class="share-lead">用一次可检验的小实验，走完提出问题、采集证据、分析结果、展示局限。海报可长按保存，链接可直接发给老师和同学。</p>
+        <div class="share-actions">
+          <button type="button" class="nav-btn" @click="open('')">进入课程目录</button>
+          <button type="button" class="nav-btn ghost" @click="sharePage">复制分享链接</button>
+        </div>
+      </template>
+      <template v-else-if="!chapter">
         <div class="toc-head">
           <h2>目录 <span>/ CONTENTS</span></h2>
           <div class="hint">
@@ -197,12 +219,14 @@
     <footer class="bar">
       <button type="button" class="bar-home" @click="open('')">
         <span class="home-ico">⌂</span>
-        返回目录
+        {{ isShare ? '进入目录' : '返回目录' }}
       </button>
-      <div class="bar-now">当前：{{ chapter ? chapter.title : '目录' }}</div>
+      <div class="bar-now">当前：{{ isShare ? '分享页' : chapter ? chapter.title : '目录' }}</div>
       <div class="bar-nav">
-        <button type="button" class="nav-btn ghost" :disabled="!canPrev" @click="go(-1)">← 上一页</button>
-        <button type="button" class="nav-btn" :disabled="!canNext" @click="go(1)">下一页 →</button>
+        <button v-if="!chapter && !isShare" type="button" class="nav-btn ghost" @click="openShare">分享页</button>
+        <button v-if="isShare" type="button" class="nav-btn" @click="sharePage">复制链接</button>
+        <button v-if="!isShare && canPrev" type="button" class="nav-btn ghost" @click="go(-1)">← 上一页</button>
+        <button v-if="!isShare" type="button" class="nav-btn" :disabled="!canNext" @click="go(1)">下一页 →</button>
       </div>
     </footer>
 
@@ -227,11 +251,15 @@ const leadChapter = CHAPTERS[0];
 const dayChapters = CHAPTERS.filter((c) => DAY_IDS.includes(c.id));
 const restChapters = CHAPTERS.filter((c) => c.id !== '01' && !DAY_IDS.includes(c.id));
 
-const chapter = computed(() => CHAPTERS.find((c) => c.id === route.params.id) || null);
+const isShare = computed(() => route.name === 'ai-camp-share' || route.path.replace(/\/$/, '').endsWith('/share'));
+const chapter = computed(() => {
+  if (isShare.value) return null;
+  return CHAPTERS.find((c) => c.id === route.params.id) || null;
+});
 const index = computed(() => CHAPTERS.findIndex((c) => c.id === chapter.value?.id));
 const isDayChapter = computed(() => DAY_IDS.includes(chapter.value?.id));
 const canPrev = computed(() => !!chapter.value);
-const canNext = computed(() => !chapter.value || index.value < CHAPTERS.length - 1);
+const canNext = computed(() => !isShare.value && (!chapter.value || index.value < CHAPTERS.length - 1));
 
 function dayLabel(item) {
   const m = String(item.title || '').match(/Day\s*\d+/i);
@@ -251,15 +279,48 @@ function preview(src, alt = '') {
 }
 
 watch(
-  chapter,
-  (c) => {
-    document.title = c ? `${c.title}｜AI科研实践营` : 'AI科研与跨学科创新实践营';
+  [chapter, isShare],
+  ([c, share]) => {
+    document.title = share
+      ? '分享｜AI科研与跨学科创新实践营'
+      : c
+        ? `${c.title}｜AI科研实践营`
+        : 'AI科研与跨学科创新实践营';
   },
   { immediate: true },
 );
 
 function open(id) {
   router.push(id ? `/camp/${id}` : '/camp');
+}
+
+function openShare() {
+  router.push('/camp/share');
+}
+
+function shareLink() {
+  const base = import.meta.env.BASE_URL || '/m/';
+  return `${location.origin}${base}camp/share`.replace(/([^:]\/)\/+/g, '$1');
+}
+
+async function sharePage() {
+  const url = shareLink();
+  const title = CAMP.title;
+  const text = `${CAMP.title}｜${CAMP.slogan}`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title, text, url });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('分享链接已复制');
+  } catch {
+    toast(url);
+  }
 }
 
 function go(step) {
@@ -798,6 +859,40 @@ td:first-child { background: #f8fbff; font-weight: 700; }
   line-height: 1.4;
 }
 .fig-block { margin: 0; }
+.cover {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 12px;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: 0 8px 20px rgba(36, 90, 180, 0.08);
+}
+.cover img { width: 100%; height: auto; display: block; }
+.share-days { display: grid; gap: 8px; margin: 10px 0; }
+.share-day {
+  background: #fff;
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 16px rgba(30, 80, 160, 0.05);
+}
+.share-day b { display: block; color: #1d4ed8; font-size: 13px; }
+.share-day span { color: #5b7aa8; font-size: 13px; line-height: 1.5; }
+.share-lead {
+  margin: 4px 2px 12px;
+  color: #244468;
+  line-height: 1.7;
+  font-size: 14px;
+}
+.share-actions {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.share-actions .nav-btn {
+  height: 44px;
+  width: 100%;
+}
 .lightbox {
   position: fixed;
   inset: 0;

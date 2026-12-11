@@ -1,39 +1,106 @@
-<login-panel wx:if="{{!loggedIn}}" slogan="登录后查看课程时刻表" bind:success="onAuthed" />
+<wxs module="swipe" src="../../utils/tab-swipe.wxs"></wxs>
+<view class="tab-root tab-swipe-pane" prop="{{swipeCmd}}" change:prop="{{swipe.propObserver}}" data-index="3" data-width="{{winW}}" bindtouchstart="{{swipe.touchstart}}" bindtouchmove="{{swipe.touchmove}}" bindtouchend="{{swipe.touchend}}" bindtouchcancel="{{swipe.touchcancel}}">
+<login-panel wx:if="{{!loggedIn}}" slogan="登录后查看课表和授课安排" bind:success="onAuthed" />
 <view class="page" wx:else>
   <view class="head">
     <view class="title">课表</view>
+    <view class="seg">
+      <view class="seg-item {{tab === 'cal' ? 'on' : ''}}" data-tab="cal" bindtap="onTab">日历</view>
+      <view class="seg-item {{tab === 'teach' ? 'on' : ''}}" data-tab="teach" bindtap="onTab">授课</view>
+    </view>
+  </view>
+
+  <block wx:if="{{tab === 'cal'}}">
     <view class="month-row">
       <text class="nav" bindtap="prev">‹</text>
       <text class="month">{{title}}</text>
       <text class="nav" bindtap="next">›</text>
     </view>
-  </view>
-  <view class="week-head">
-    <text wx:for="{{weekLabels}}" wx:key="*this">{{item}}</text>
-  </view>
-  <view class="grid">
-    <view class="cell {{item.empty ? 'empty' : ''}} {{item.on ? 'on' : ''}} {{item.rest ? 'rest' : ''}} {{item.work ? 'work' : ''}}" wx:for="{{cells}}" wx:key="key" data-date="{{item.date}}" bindtap="onDay">
-      <text class="flag" wx:if="{{item.rest}}">休</text>
-      <text class="flag ban" wx:elif="{{item.work}}">班</text>
-      <text class="num" wx:if="{{!item.empty}}">{{item.day}}</text>
-      <text class="fest" wx:if="{{item.holiday}}">{{item.holiday}}</text>
-      <view class="dot {{item.off ? 'off' : ''}}" wx:elif="{{item.count}}"></view>
+    <view class="week-head">
+      <text wx:for="{{weekLabels}}" wx:key="*this">{{item}}</text>
     </view>
-  </view>
-  <view class="list">
-    <view class="day-note" wx:if="{{selectedMark}}">{{selectedMark}}</view>
-    <view class="item card" wx:for="{{visible}}" wx:key="id" data-id="{{item.courseId}}" bindtap="open">
-      <view class="time">
-        <view>{{item.startTime}}</view>
-        <view class="hours" wx:if="{{item.hours}}">{{item.hours}}</view>
+    <view class="grid">
+      <view class="cell {{item.empty ? 'empty' : ''}} {{item.on ? 'on' : ''}} {{item.rest ? 'rest' : ''}} {{item.work ? 'work' : ''}}" wx:for="{{cells}}" wx:key="key" data-date="{{item.date}}" bindtap="onDay">
+        <text class="flag" wx:if="{{item.rest}}">休</text>
+        <text class="flag ban" wx:elif="{{item.work}}">班</text>
+        <text class="num" wx:if="{{!item.empty}}">{{item.day}}</text>
+        <text class="fest" wx:if="{{item.holiday}}">{{item.holiday}}</text>
+        <view class="dot {{item.off ? 'off' : ''}}" wx:elif="{{item.count}}"></view>
       </view>
-      <view class="body">
-        <view class="name">{{item.title}}</view>
-        <view class="sub">{{item.school}} · {{item.gradeLabel}}</view>
-        <view class="sub">{{item.classroom}}<text wx:if="{{item.note}}"> · {{item.note}}</text></view>
-      </view>
-      <view class="tag {{item.isMine ? 'mine' : ''}}">{{item.label}}</view>
     </view>
-    <view class="tip" wx:if="{{!visible.length}}">这天没有课</view>
-  </view>
+    <view class="list">
+      <view class="day-note" wx:if="{{selectedMark}}">{{selectedMark}}</view>
+      <view class="item card" wx:for="{{visible}}" wx:key="id" data-id="{{item.courseId}}" bindtap="open">
+        <view class="time">
+          <view>{{item.startTime}}</view>
+          <view class="hours" wx:if="{{item.hours}}">{{item.hours}}</view>
+        </view>
+        <view class="body">
+          <view class="name">{{item.title}}</view>
+          <view class="sub">{{item.place}}</view>
+          <view class="sub" wx:if="{{item.room || item.note}}">{{item.room}}<text wx:if="{{item.room && item.note}}"> · </text>{{item.note}}</view>
+        </view>
+        <view class="tag {{item.isMine ? 'mine' : ''}}">{{item.label}}</view>
+      </view>
+      <view class="tip" wx:if="{{!visible.length}}">这天没有课</view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view class="subrow">
+      <text class="sub">今日授课安排</text>
+      <picker mode="date" value="{{date}}" bindchange="onDate">
+        <view class="chip">
+          <view class="cal-ico"></view>
+          <text>{{dateLabel}}</text>
+          <text class="chev">⌄</text>
+        </view>
+      </picker>
+    </view>
+    <view wx:if="{{!certified}}" class="empty-box">认证通过后才能查看自己的课程和课时费</view>
+    <block wx:else>
+      <view wx:if="{{lockedCount}}" class="lock-banner">
+        <text>有 {{lockedCount}} 门预分配课程未解锁，请签订本学期合同后查看时间安排</text>
+        <text class="link" bindtap="goContract">去签合同</text>
+      </view>
+      <view wx:if="{{!shown.length}}" class="empty-box">这一天还没有授课安排</view>
+      <view wx:else>
+        <view class="lesson" wx:for="{{shown}}" wx:key="id" data-id="{{item.id}}" data-locked="{{item.locked}}" bindtap="openTeach">
+          <view class="top">
+            <view class="mark {{item.tone}}">{{item.initial}}</view>
+            <view class="info">
+              <view class="t-title">{{item.title}}</view>
+              <view class="meta">{{item.place}}</view>
+              <view class="place">
+                <view class="pin"></view>
+                <text>{{item.room}}</text>
+              </view>
+            </view>
+            <view class="tag {{item.locked ? 'lock' : item.showFee ? 'mine' : 'wait'}}">{{item.locked ? '未解锁' : item.showFee ? '我的课' : '已排课'}}</view>
+          </view>
+          <view class="line"></view>
+          <view class="bottom">
+            <view class="cell-fee">
+              <view class="ico clock"></view>
+              <view>
+                <view class="label">上课时间</view>
+                <view class="value off" wx:if="{{item.locked}}">{{item.lockTip || '课程未解锁，请签合同后解锁'}}</view>
+                <view class="value" wx:else>{{item.when}}</view>
+              </view>
+            </view>
+            <view class="vline"></view>
+            <view class="cell-fee">
+              <view class="ico coin"></view>
+              <view>
+                <view class="label">课时费</view>
+                <view class="value fee" wx:if="{{item.showFee}}">¥{{item.teacherFee}} / 节</view>
+                <view class="value off" wx:else>课时费未开放</view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
+  </block>
+</view>
 </view>

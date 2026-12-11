@@ -1,11 +1,8 @@
 <privacy-popup />
 <view class="page">
-  <view style="height: {{padTop}}px;"></view>
-  <view class="nav" style="height: {{navH}}px;">
-    <view class="back" bindtap="back"></view>
-    <text class="nav-title">拍摄身份证</text>
-    <text class="side">{{side === 'emblem' ? '国徽面' : '人像面'}}</text>
-  </view>
+  <nav-bar title="拍摄身份证" bg="#f4f7fb">
+    <text slot="right" class="side">{{side === 'emblem' ? '国徽面' : '人像面'}}</text>
+  </nav-bar>
 
   <view class="lead">
     <view class="lead-title">请拍摄本人身份证</view>

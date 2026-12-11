@@ -36,10 +36,22 @@ export class AuthController {
     return this.authService.smsLogin(dto, req);
   }
 
+  @Post('bind-phone/code')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '绑定/更换手机号时发送验证码（与当前号码相同则拒绝）' })
+  sendBindPhoneCode(
+    @CurrentUser('userId') userId: number,
+    @Body() dto: SendSmsDto,
+    @Req() req: any,
+  ) {
+    return this.authService.sendBindPhoneCode(userId, dto.phone, req);
+  }
+
   @Post('bind-phone')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: '微信账号绑定手机号（已有手机账号则合并，保留认证）' })
+  @ApiOperation({ summary: '绑定或更换手机号（短信验证；微信侧已有 H5 账号则合并）' })
   bindPhone(
     @CurrentUser('userId') userId: number,
     @Body() dto: BindPhoneDto,
@@ -58,5 +70,17 @@ export class AuthController {
   @ApiOperation({ summary: '已停用：请改用短信登录' })
   mobileLogin(@Body() _dto: MobileLoginDto) {
     return this.authService.mobileLogin();
+  }
+
+  @Post('dev/teachers')
+  @ApiOperation({ summary: '开发版：搜索可切换的老师（需 DEV_IMPERSONATE）' })
+  devTeachers(@Body() body: { key?: string; keyword?: string }) {
+    return this.authService.devTeachers(body?.key || '', body?.keyword);
+  }
+
+  @Post('dev/switch')
+  @ApiOperation({ summary: '开发版：切换为指定老师登录（需 DEV_IMPERSONATE）' })
+  devSwitch(@Body() body: { key?: string; userId?: number }) {
+    return this.authService.devSwitch(body?.key || '', Number(body?.userId));
   }
 }

@@ -18,6 +18,8 @@ import { StaffModule } from './modules/staff/staff.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { SetupModule } from './modules/setup/setup.module';
 import { DiyPosterModule } from './modules/diy-poster/diy-poster.module';
+import { ServiceNavModule } from './modules/service-nav/service-nav.module';
+import { EventsModule } from './modules/events/events.module';
 
 @Module({
   imports: [
@@ -41,6 +43,8 @@ import { DiyPosterModule } from './modules/diy-poster/diy-poster.module';
     FinanceModule,
     SetupModule,
     DiyPosterModule,
+    ServiceNavModule,
+    EventsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

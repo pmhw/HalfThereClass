@@ -39,6 +39,8 @@ Thumbs.db
 
 # 小程序
 miniprogram/miniprogram_npm/
+miniprogram/config/dev.js
+backend/dev-impersonate.key
 
 # 证书
 backend/certs/

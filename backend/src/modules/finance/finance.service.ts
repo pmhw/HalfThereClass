@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, forwardRef } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { calculateSessionProfit, moneyPct, monthKey, prevMonthKey } from './profit';
-import { calculateFee, calculateCourseOrgFee, roundMoney } from '@/modules/staff/fee';
+import { calculateFee, calculateCourseOrgFee, roundMoney, sessionSlot } from '@/modules/staff/fee';
 import { StaffService } from '@/modules/staff/staff.service';
 import { CourseStat, SplitDeduction, SplitMember, computeSplitMonth, payeeKey, transferFee } from './split-calc';
 import { AdvanceService } from './advance.service';
@@ -138,14 +138,14 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
         this.prisma.courseSession.findMany({
           where: { status: 'completed', courseId: { in: courseIds } },
           select: this.syncSessionSelect,
-          orderBy: [{ date: 'asc' }, { id: 'asc' }],
+          orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
         }),
-        this.prisma.profitRecord.findMany({ where: { courseId: { in: courseIds } }, select: { courseId: true, sessionDate: true } }),
-        this.prisma.sessionIncome.findMany({ where: { courseId: { in: courseIds }, status: 'settled' }, select: { courseId: true, date: true } }),
+        this.prisma.profitRecord.findMany({ where: { courseId: { in: courseIds } }, select: { courseId: true, sessionDate: true, startTime: true } }),
+        this.prisma.sessionIncome.findMany({ where: { courseId: { in: courseIds }, status: 'settled' }, select: { courseId: true, date: true, startTime: true } }),
       ]);
-      const done = new Set(records.map((r) => `${r.courseId}|${r.sessionDate}`));
-      const paid = new Set(paidIncomes.map((r) => `${r.courseId}|${r.date}`));
-      const missing = sessions.filter((s) => !done.has(`${s.courseId}|${s.date}`) && !paid.has(`${s.courseId}|${s.date}`));
+      const done = new Set(records.map((r) => this.slotKey(r.courseId, r.sessionDate, r.startTime)));
+      const paid = new Set(paidIncomes.map((r) => this.slotKey(r.courseId, r.date, r.startTime)));
+      const missing = sessions.filter((s) => !done.has(this.slotKey(s.courseId, s.date, s.startTime)) && !paid.has(this.slotKey(s.courseId, s.date, s.startTime)));
       const locked = await this.staff.fixedMonths(missing.map((s) => monthKey(s.date)));
       for (const session of missing) {
         if (locked.has(monthKey(session.date))) {
@@ -217,6 +217,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
       teacherId: income.userId,
       institutionId,
       sessionDate: income.date,
+      startTime: sessionSlot(income.startTime),
       totalAmount: useSnapshot ? existing.totalAmount : split.schoolPrice,
       refundAmount: 0,
       teacherAmount: useSnapshot ? existing.teacherAmount : split.teacherAmount,
@@ -398,7 +399,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
     const completed = await this.prisma.courseSession.findMany({
       where: { status: 'completed', courseId: { in: courseIds } },
       select: this.syncSessionSelect,
-      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
     });
 
     for (const session of completed) {
@@ -441,10 +442,16 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** 课次身份：课程 + 日期 + 开始时间。同一天多节课不能并成一节 */
+  private slotKey(courseId: number, date?: string | null, startTime?: string | null) {
+    return `${courseId}|${date || ''}|${sessionSlot(startTime)}`;
+  }
+
   private readonly syncSessionSelect = {
     id: true,
     courseId: true,
     date: true,
+    startTime: true,
     semesterId: true,
     course: {
       select: {
@@ -471,6 +478,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
         userId: true,
         courseId: true,
         date: true,
+        startTime: true,
         profitRecord: { select: { settlementMonth: true, settlementStatus: true } },
       },
     });
@@ -478,19 +486,23 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
     const [sessions, checks] = await Promise.all([
       this.prisma.courseSession.findMany({
         where: { courseId: { in: courseIds }, status: 'completed' },
-        select: { courseId: true, date: true },
+        select: { courseId: true, date: true, startTime: true },
       }),
       this.prisma.checkIn.findMany({
         where: { courseId: { in: courseIds } },
         select: { userId: true, courseId: true, date: true },
       }),
     ]);
-    const held = new Set(sessions.map((row) => `${row.courseId}|${row.date}`));
+    const held = new Set(sessions.map((row) => this.slotKey(row.courseId, row.date, row.startTime)));
     const checked = new Set(checks.map((row) => `${row.userId}|${row.courseId}|${row.date}`));
     const monthOf = (row: (typeof incomes)[number]) => row.profitRecord?.settlementMonth || monthKey(row.date);
-    const orphans = incomes.filter((row) => !held.has(`${row.courseId}|${row.date}`)
-      && !checked.has(`${row.userId}|${row.courseId}|${row.date}`)
-      && row.profitRecord?.settlementStatus !== 'settled');
+    const orphans = incomes.filter((row) => {
+      const slotHeld = held.has(this.slotKey(row.courseId, row.date, row.startTime));
+      // 没归到具体课次的旧记录：当天没有已上课、但有签到时保留
+      const legacyCheckIn = !sessionSlot(row.startTime) && checked.has(`${row.userId}|${row.courseId}|${row.date}`)
+        && ![...held].some((key) => key.startsWith(`${row.courseId}|${row.date}|`));
+      return !slotHeld && !legacyCheckIn && row.profitRecord?.settlementStatus !== 'settled';
+    });
     const locked = await this.staff.fixedMonths(orphans.map(monthOf));
     return this.staff.removeIncomes(orphans.filter((row) => !locked.has(monthOf(row))).map((row) => row.id));
   }
@@ -508,6 +520,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
           id: true,
           courseId: true,
           sessionDate: true,
+          startTime: true,
           settlementMonth: true,
           sessionIncomeId: true,
           teacherId: true,
@@ -515,7 +528,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
       }),
       this.prisma.courseSession.findMany({
         where: { courseId: { in: courseIds }, status: 'completed' },
-        select: { courseId: true, date: true },
+        select: { courseId: true, date: true, startTime: true },
       }),
       this.prisma.checkIn.findMany({
         where: { courseId: { in: courseIds } },
@@ -523,11 +536,14 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
       }),
     ]);
     if (!profits.length) return 0;
-    const held = new Set(sessions.map((row) => `${row.courseId}|${row.date}`));
+    const held = new Set(sessions.map((row) => this.slotKey(row.courseId, row.date, row.startTime)));
     const checked = new Set(checks.map((row) => `${row.courseId}|${row.date}`));
     const orphans = profits.filter((row) => {
-      const key = `${row.courseId}|${row.sessionDate || ''}`;
-      return !!row.sessionDate && !held.has(key) && !checked.has(key);
+      if (!row.sessionDate) return false;
+      if (held.has(this.slotKey(row.courseId, row.sessionDate, row.startTime))) return false;
+      const legacyCheckIn = !sessionSlot(row.startTime) && checked.has(`${row.courseId}|${row.sessionDate}`)
+        && ![...held].some((key) => key.startsWith(`${row.courseId}|${row.sessionDate}|`));
+      return !legacyCheckIn;
     });
     if (!orphans.length) return 0;
     const locked = await this.staff.fixedMonths(orphans.map((row) => row.settlementMonth || monthKey(row.sessionDate)));
@@ -623,7 +639,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
     const sessions = await this.prisma.courseSession.findMany({
       where: { courseId, status: 'completed', date: { gte: from } },
       select: this.syncSessionSelect,
-      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
     });
     const fixed = await this.fixedSessionDates(courseId, [...new Set(sessions.map((row) => row.date))]);
     let moved = 0;
@@ -632,8 +648,14 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
       if (fixed.has(session.date)) continue;
       try {
         if (!teacherId) {
+          const startTime = sessionSlot(session.startTime);
+          const claimLegacy = await this.staff.claimsLegacySlot(courseId, session.date, startTime);
           const incomes = await this.prisma.sessionIncome.findMany({
-            where: { courseId, date: session.date },
+            where: {
+              courseId,
+              date: session.date,
+              startTime: claimLegacy ? { in: [startTime, ''] } : startTime,
+            },
             select: { id: true },
           });
           await this.staff.removeIncomes(incomes.map((row) => row.id));
@@ -650,20 +672,24 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
       const before = await this.prisma.courseSession.findMany({
         where: { courseId, status: 'completed', date: { lt: from } },
         select: this.syncSessionSelect,
-        orderBy: [{ date: 'asc' }, { id: 'asc' }],
+        orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
       });
       const beforeDates = [...new Set(before.map((row) => row.date))];
       const [incomeRows, profitRows] = await Promise.all([
-        this.prisma.sessionIncome.findMany({ where: { courseId, date: { in: beforeDates } }, select: { date: true } }),
-        this.prisma.profitRecord.findMany({ where: { courseId, sessionDate: { in: beforeDates } }, select: { sessionDate: true } }),
+        this.prisma.sessionIncome.findMany({ where: { courseId, date: { in: beforeDates } }, select: { date: true, startTime: true } }),
+        this.prisma.profitRecord.findMany({ where: { courseId, sessionDate: { in: beforeDates } }, select: { sessionDate: true, startTime: true } }),
       ]);
-      const settled = new Set([...incomeRows.map((row) => row.date), ...profitRows.map((row) => row.sessionDate)]);
+      const settled = new Set([
+        ...incomeRows.map((row) => this.slotKey(courseId, row.date, row.startTime)),
+        ...profitRows.map((row) => this.slotKey(courseId, row.sessionDate, row.startTime)),
+      ]);
       const beforeFixed = await this.fixedSessionDates(courseId, beforeDates);
       for (const session of before) {
-        if (settled.has(session.date) || beforeFixed.has(session.date)) continue;
+        const key = this.slotKey(courseId, session.date, session.startTime);
+        if (settled.has(key) || beforeFixed.has(session.date)) continue;
         try {
           await this.syncCourseSessionProfit(session, { teacherId: prevTeacherId });
-          settled.add(session.date);
+          settled.add(key);
           kept += 1;
         } catch {
           failed += 1;
@@ -680,6 +706,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
   private async syncCourseSessionProfit(session: {
     courseId: number;
     date: string;
+    startTime?: string | null;
     semesterId: number;
     course?: {
       teacherId?: number | null;
@@ -709,10 +736,12 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
         });
     if (!course) return null;
 
+    const startTime = sessionSlot(session.startTime);
     let teacherId = opts && opts.teacherId !== undefined ? opts.teacherId : await this.staff.sessionTeacher(
       session.courseId,
       session.date,
       await this.resolveSessionTeacher({ courseId: session.courseId, semesterId: session.semesterId, course }),
+      startTime,
     );
 
     let teacherAmount: number | null = null;
@@ -722,7 +751,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
     let sessionIncomeId: number | null = null;
 
     if (teacherId) {
-      const income = await this.staff.settle(teacherId, session.courseId, session.date, { exclusive: true });
+      const income = await this.staff.settle(teacherId, session.courseId, session.date, { exclusive: true, startTime });
       sessionIncomeId = income.id;
       teacherId = income.userId;
       if (income.status !== 'unconfigured' && income.teacherFee != null) {
@@ -776,18 +805,28 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
       settleToOrg: await this.settlesToOrg(institutionId),
     });
 
-    const existing = (sessionIncomeId
+    let existing = sessionIncomeId
       ? await this.prisma.profitRecord.findUnique({ where: { sessionIncomeId } })
-      : null) || await this.prisma.profitRecord.findFirst({
-      where: { courseId: session.courseId, sessionDate: session.date },
-    });
+      : null;
+    if (!existing) {
+      existing = await this.prisma.profitRecord.findFirst({
+        where: { courseId: session.courseId, sessionDate: session.date, startTime },
+      });
+    }
+    if (!existing && startTime && await this.staff.claimsLegacySlot(session.courseId, session.date, startTime)) {
+      existing = await this.prisma.profitRecord.findFirst({
+        where: { courseId: session.courseId, sessionDate: session.date, startTime: '' },
+      });
+    }
 
     const data = {
       sessionIncomeId: sessionIncomeId || existing?.sessionIncomeId || null,
       courseId: session.courseId,
+      semesterId: session.semesterId || null,
       teacherId: teacherId || null,
       institutionId,
       sessionDate: session.date,
+      startTime,
       totalAmount: split.schoolPrice,
       refundAmount: 0,
       teacherAmount: split.teacherAmount,
@@ -1688,8 +1727,9 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
         };
         groups.set(key, cur);
       }
-      if (row.sessionDate && !cur.sessionDates.includes(row.sessionDate)) {
-        cur.sessionDates.push(row.sessionDate);
+      if (row.sessionDate) {
+        const mark = row.startTime ? `${row.sessionDate} ${sessionSlot(row.startTime)}` : row.sessionDate;
+        if (!cur.sessionDates.includes(mark)) cur.sessionDates.push(mark);
       }
       add(cur, row);
       // 用累计反推单节均价，保证「机构费/教师费」与「校方价格/课时费」同为单节口径
@@ -1943,7 +1983,7 @@ export class FinanceService implements OnModuleInit, OnModuleDestroy {
     const sessions = await this.prisma.courseSession.findMany({
       where: { courseId: id, status: 'completed' },
       select: this.syncSessionSelect,
-      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
     });
     if (!sessions.length) return { refreshed: 0, skippedLocked: 0, failed: 0 };
     const locked = await this.staff.fixedMonths(sessions.map((session) => monthKey(session.date)));

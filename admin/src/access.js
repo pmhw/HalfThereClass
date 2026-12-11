@@ -59,7 +59,7 @@ export const PERMISSION_GROUPS = [
     label: '权限管理',
     items: [
       { key: 'admin.account', label: '管理员', desc: '管理员账号（只能分配自己拥有的权限）' },
-      { key: 'admin.settings', label: '系统设置', desc: '短信、微信、地图、协议与合同' },
+      { key: 'admin.settings', label: '系统设置', desc: '短信、微信、地图、协议、合同；含内容管理·服务导航 / 赛事时刻 / 赛事合集' },
     ],
   },
 ];

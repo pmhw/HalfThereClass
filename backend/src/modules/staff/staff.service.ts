@@ -6,7 +6,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { syncTermTeacher } from './term-teacher';
 import { buildPaginationResult, getPaginationParams } from '@/common/utils/pagination.util';
 import { normalizeRejectFields, serializeRejectFields } from '@/common/cert-reject';
-import { calculateFee, calculateCourseOrgFee, teacherFeeView, FeeQuote, roundMoney } from './fee';
+import { calculateFee, calculateCourseOrgFee, teacherFeeView, FeeQuote, roundMoney, sessionSlot } from './fee';
 import { FinanceService } from '@/modules/finance/finance.service';
 import { assertMergeable, isPhoneOpenid, mergeUserInto } from '@/modules/user/account-merge';
 
@@ -118,14 +118,39 @@ export class StaffService {
     });
   }
 
-  /** 同一课次已记过的老师（最早一条）；还没记过时用 fallback */
-  async sessionTeacher(courseId: number, date: string, fallback: number | null) {
+  /** 这一节已记过的老师；还没记过时沿用当天已有记录，再没有才用 fallback */
+  async sessionTeacher(courseId: number, date: string, fallback: number | null, startTime?: string | null) {
+    const slot = sessionSlot(startTime);
+    if (slot) {
+      const exact = await this.prisma.sessionIncome.findFirst({
+        where: { courseId, date, startTime: slot },
+        orderBy: { id: 'asc' },
+        select: { userId: true },
+      });
+      if (exact) return exact.userId;
+    }
     const first = await this.prisma.sessionIncome.findFirst({
       where: { courseId, date },
       orderBy: { id: 'asc' },
       select: { userId: true },
     });
     return first?.userId || fallback || null;
+  }
+
+  /**
+   * 旧数据一天只记一条、没有开始时间。
+   * 当天最早一节接手这条记录，其余节次另记，避免补记时把已有课时费算丢或算重。
+   */
+  async claimsLegacySlot(courseId: number, date: string, startTime?: string | null) {
+    const slot = sessionSlot(startTime);
+    if (!slot) return false;
+    const sessions = await this.prisma.courseSession.findMany({
+      where: { courseId, date, status: { notIn: ['cancelled', 'holiday', 'rescheduled'] } },
+      select: { startTime: true },
+      orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+    });
+    if (!sessions.length) return true;
+    return sessionSlot(sessions[0].startTime) === slot;
   }
 
   /** 月份已固定或已打款的记录不能再动 */
@@ -138,10 +163,16 @@ export class StaffService {
     return new Set(rows.map((row) => row.month));
   }
 
-  /** 同一课次里其他老师的收入：可删的与已固定（锁月/已打款）的分开 */
-  private async otherIncomes(courseId: number, date: string, userId: number) {
+  /** 同一节课里其他老师的收入：可删的与已固定（锁月/已打款）的分开 */
+  private async otherIncomes(courseId: number, date: string, userId: number, startTime: string) {
+    const claimLegacy = await this.claimsLegacySlot(courseId, date, startTime);
     const rows = await this.prisma.sessionIncome.findMany({
-      where: { courseId, date, userId: { not: userId } },
+      where: {
+        courseId,
+        date,
+        userId: { not: userId },
+        startTime: claimLegacy ? { in: [startTime, ''] } : startTime,
+      },
       orderBy: { id: 'asc' },
       select: { id: true, status: true, profitRecord: { select: { settlementMonth: true, settlementStatus: true } } },
     });
@@ -165,35 +196,68 @@ export class StaffService {
   }
 
   /**
-   * 结算一节课的课时费。exclusive：一节课只算一位老师，
-   * 同课次其他老师的未固定收入、以及无老师时留下的机构利润记录会被替换；
-   * 若其他老师的记录已固定（锁月/已打款）则保持原样，不再新增。
+   * 结算一节课的课时费。同一天同一门课的不同开始时间各记一节。
+   * exclusive：这一节只算一位老师，同节其他老师的未固定收入会被替换；
+   * 已固定（锁月/已打款）则保持原样，不再新增。
    */
-  async settle(userId: number, courseId: number, date: string, opts?: { exclusive?: boolean }) {
+  async settle(userId: number, courseId: number, date: string, opts?: { exclusive?: boolean; startTime?: string | null }) {
+    const startTime = sessionSlot(opts?.startTime);
     let replace: number[] = [];
     if (opts?.exclusive) {
-      const others = await this.otherIncomes(courseId, date, userId);
+      const others = await this.otherIncomes(courseId, date, userId, startTime);
       if (others.kept.length) {
         return this.prisma.sessionIncome.findUniqueOrThrow({ where: { id: others.kept[0] } });
       }
       replace = others.removable;
     }
-    const course = await this.prisma.course.findUnique({ where: { id: courseId }, select: { organizationId: true } });
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { organizationId: true, activeSemesterId: true },
+    });
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     const quote = await this.quote(userId, courseId);
     // 优先记课程承接机构，避免老师个人机构与结算机构不一致导致利润归属错误
     const organizationId = course?.organizationId || user?.organizationId || null;
-    const income = await this.prisma.sessionIncome.upsert({
-      where: { userId_courseId_date: { userId, courseId, date } },
-      update: this.incomeData(quote, organizationId),
-      create: { userId, courseId, date, organizationId, ...this.incomeData(quote, organizationId) },
+    const session = await this.prisma.courseSession.findFirst({
+      where: { courseId, date, ...(startTime ? { startTime } : {}) },
+      select: { semesterId: true },
+      orderBy: { id: 'asc' },
     });
+    const semesterId = session?.semesterId || course?.activeSemesterId || null;
+    const fee = this.incomeData(quote, organizationId);
+    const slotWhere = { userId_courseId_date_startTime: { userId, courseId, date, startTime } };
+    let income = await this.prisma.sessionIncome.findUnique({ where: slotWhere });
+    if (!income && startTime && await this.claimsLegacySlot(courseId, date, startTime)) {
+      income = await this.prisma.sessionIncome.findUnique({
+        where: { userId_courseId_date_startTime: { userId, courseId, date, startTime: '' } },
+      });
+    }
+    const data = {
+      ...fee,
+      ...(income?.status === 'settled' ? { status: 'settled' as const } : {}),
+      ...(semesterId ? { semesterId } : {}),
+      startTime,
+    };
+    income = income
+      ? await this.prisma.sessionIncome.update({ where: { id: income.id }, data })
+      : await this.prisma.sessionIncome.upsert({
+        where: slotWhere,
+        update: data,
+        create: { userId, courseId, date, organizationId, semesterId, ...data },
+      });
     if (opts?.exclusive) {
       await this.removeIncomes(replace);
       const month = date.slice(0, 7);
       if (!(await this.fixedMonths([month])).has(month)) {
+        const claimLegacy = startTime ? await this.claimsLegacySlot(courseId, date, startTime) : false;
         await this.prisma.profitRecord.deleteMany({
-          where: { courseId, sessionDate: date, sessionIncomeId: null, settlementStatus: { not: 'settled' } },
+          where: {
+            courseId,
+            sessionDate: date,
+            sessionIncomeId: null,
+            settlementStatus: { not: 'settled' },
+            startTime: claimLegacy ? { in: [startTime, ''] } : startTime,
+          },
         });
       }
     }
@@ -291,11 +355,115 @@ export class StaffService {
         id: row.id,
         title: row.course.title,
         date: row.date,
+        startTime: sessionSlot(row.startTime),
         status: row.status,
         showFee,
         teacherFee: showFee ? row.teacherFee : null,
       };
     });
+  }
+
+  /** 小程序「累计授课」：按学期汇总节数与课时费 */
+  async myTeachingStats(userId: number) {
+    const [rows, semesters] = await Promise.all([
+      this.prisma.sessionIncome.findMany({
+        where: { userId },
+        include: { course: { select: { title: true, school: true } } },
+        orderBy: { date: 'desc' },
+      }),
+      this.prisma.semester.findMany({
+        select: { id: true, name: true, year: true, season: true, startDate: true, endDate: true },
+        orderBy: [{ year: 'desc' }, { id: 'desc' }],
+      }),
+    ]);
+    const hidden = new Map<number, boolean>();
+    for (const courseId of new Set(rows.map((row) => row.courseId))) {
+      const quote = await this.quote(userId, courseId).catch(() => null);
+      hidden.set(courseId, !quote || quote.visibility === 'hidden');
+    }
+    const semMap = new Map(semesters.map((item) => [item.id, item]));
+    const resolveSemester = (row: { semesterId: number | null; date: string }) => {
+      if (row.semesterId && semMap.has(row.semesterId)) return semMap.get(row.semesterId)!;
+      return semesters.find((item) => row.date >= item.startDate && row.date <= item.endDate) || null;
+    };
+
+    type Bucket = {
+      id: number | null;
+      name: string;
+      year: number | null;
+      season: string;
+      sessions: number;
+      amount: number;
+      openCount: number;
+      items: Array<{
+        id: number;
+        title: string;
+        school: string;
+        date: string;
+        startTime: string;
+        status: string;
+        showFee: boolean;
+        teacherFee: number | null;
+      }>;
+    };
+    const buckets = new Map<string, Bucket>();
+    const ensure = (key: string, seed: Omit<Bucket, 'sessions' | 'amount' | 'openCount' | 'items'>) => {
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { ...seed, sessions: 0, amount: 0, openCount: 0, items: [] };
+        buckets.set(key, bucket);
+      }
+      return bucket;
+    };
+
+    for (const row of rows) {
+      const sem = resolveSemester(row);
+      const key = sem ? `s:${sem.id}` : 'none';
+      const bucket = ensure(key, sem
+        ? { id: sem.id, name: sem.name, year: sem.year, season: sem.season }
+        : { id: null, name: '未归属学期', year: null, season: '' });
+      const showFee = !hidden.get(row.courseId) && row.visibility !== 'hidden' && row.teacherFee != null;
+      const fee = showFee ? Number(row.teacherFee) || 0 : 0;
+      bucket.sessions += 1;
+      if (showFee) {
+        bucket.amount += fee;
+        bucket.openCount += 1;
+      }
+      bucket.items.push({
+        id: row.id,
+        title: row.course.title,
+        school: row.course.school || '',
+        date: row.date,
+        startTime: sessionSlot(row.startTime),
+        status: row.status,
+        showFee,
+        teacherFee: showFee ? fee : null,
+      });
+    }
+
+    const list = [...buckets.values()].sort((a, b) => {
+      if (a.id == null) return 1;
+      if (b.id == null) return -1;
+      return (b.year || 0) - (a.year || 0) || (b.id || 0) - (a.id || 0);
+    });
+    const totalSessions = list.reduce((sum, item) => sum + item.sessions, 0);
+    const totalAmount = list.reduce((sum, item) => sum + item.amount, 0);
+    const totalOpen = list.reduce((sum, item) => sum + item.openCount, 0);
+    return {
+      totalSessions,
+      totalAmount: totalOpen ? Math.round(totalAmount * 100) / 100 : null,
+      totalOpen,
+      semesters: list.map((item) => ({
+        id: item.id,
+        name: item.name,
+        year: item.year,
+        season: item.season,
+        sessions: item.sessions,
+        amount: item.openCount ? Math.round(item.amount * 100) / 100 : null,
+        openCount: item.openCount,
+        items: item.items,
+      })),
+    };
   }
 
   async ensureGrant(userId: number, courseId: number) {
@@ -1508,19 +1676,33 @@ export class StaffService {
     };
   }
 
-  async incomes() {
+  async incomes(semesterId?: number) {
     // 只展示已固定月份的课次收益
     const all = await this.prisma.monthlySettlement.findMany({ select: { month: true, locked: true } });
     const locked = new Set(all.filter((s) => s.locked).map((s) => s.month));
     const rows = await this.prisma.sessionIncome.findMany({
+      where: semesterId ? { semesterId } : undefined,
       orderBy: { date: 'desc' },
       take: 500,
       include: {
-        course: { select: { title: true, school: true } },
+        course: { select: { title: true, school: true, activeSemesterId: true } },
         user: { select: { id: true, nickname: true, teacherCert: { select: { realName: true } } } },
       },
     });
-    return rows.filter((row) => locked.has(row.date.slice(0, 7)));
+    const semIds = [...new Set(rows.map((r) => r.semesterId).filter(Boolean))] as number[];
+    const semesters = semIds.length
+      ? await this.prisma.semester.findMany({
+          where: { id: { in: semIds } },
+          select: { id: true, name: true, year: true, season: true },
+        })
+      : [];
+    const semMap = Object.fromEntries(semesters.map((s) => [s.id, s]));
+    return rows
+      .filter((row) => locked.has(row.date.slice(0, 7)))
+      .map((row) => ({
+        ...row,
+        semester: row.semesterId ? semMap[row.semesterId] || null : null,
+      }));
   }
 
   async myReimbursements(userId: number) {

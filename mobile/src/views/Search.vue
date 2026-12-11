@@ -106,7 +106,7 @@ async function onSearch() {
   saveHistory(q);
   try {
     const result = await getCourseList({ keyword: q, page: 1, pageSize: 20 });
-    courseList.value = result.list || [];
+    courseList.value = (result.list || []).filter((item) => item && !item.teacherId && item.openGrab !== false);
   } catch {
     courseList.value = [];
   } finally {

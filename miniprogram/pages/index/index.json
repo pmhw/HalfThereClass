@@ -5,5 +5,7 @@
   "backgroundColor": "#eef3fb",
   "backgroundColorTop": "#eef3fb",
   "backgroundColorBottom": "#eef3fb",
+  "enableShareAppMessage": true,
+  "enableShareTimeline": true,
   "usingComponents": {}
 }

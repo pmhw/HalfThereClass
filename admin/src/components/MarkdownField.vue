@@ -5,11 +5,25 @@
         <Icon :name="item.name" />
         <span>{{ item.title }}</span>
       </button>
+      <template v-if="uploadImages">
+        <label class="img-btn" :class="{ busy: uploading }" :title="uploading ? '上传中…' : '插入图片（也可 Ctrl+V）'">
+          <Icon name="image" />
+          <span>{{ uploading ? '上传中…' : '图片' }}</span>
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploading" @change="onPick" />
+        </label>
+        <em class="paste-tip">支持 Ctrl+V 粘贴截图</em>
+      </template>
     </div>
     <div class="md-split">
       <label class="md-pane">
         <span>编写</span>
-        <textarea ref="box" :value="modelValue" placeholder="用 Markdown 排版，例如 ## 标题、- 列表" @input="onInput"></textarea>
+        <textarea
+          ref="box"
+          :value="modelValue"
+          placeholder="用 Markdown 排版。可 Ctrl+V 粘贴图片。"
+          @input="onInput"
+          @paste="onPaste"
+        ></textarea>
       </label>
       <div class="md-pane">
         <span>预览</span>
@@ -20,15 +34,20 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { api } from '../api';
 import { renderMarkdown } from '../markdown';
+import { notify } from '../notify';
 import Icon from './Icon.vue';
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
+  /** 开启后可用 Ctrl+V / 选图上传并插入 markdown */
+  uploadImages: { type: Boolean, default: false },
 });
 const emit = defineEmits(['update:modelValue']);
 const box = ref(null);
+const uploading = ref(false);
 const html = computed(() => renderMarkdown(props.modelValue) || '<p class="muted">右侧会显示排版结果</p>');
 const tools = [
   { name: 'type', title: '标题', run: () => heading(2) },
@@ -76,6 +95,76 @@ function block(token) {
 function heading(level) {
   block(`${'#'.repeat(level)} `);
 }
+
+function insertAtCursor(snippet) {
+  const el = box.value;
+  const value = props.modelValue || '';
+  const start = el?.selectionStart ?? value.length;
+  const end = el?.selectionEnd ?? value.length;
+  const lead = start > 0 && value[start - 1] !== '\n' ? '\n' : '';
+  const trail = end < value.length && value[end] !== '\n' ? '\n' : '';
+  const next = `${value.slice(0, start)}${lead}${snippet}${trail}${value.slice(end)}`;
+  emit('update:modelValue', next);
+  nextTick(() => {
+    if (!el) return;
+    el.focus();
+    const pos = start + lead.length + snippet.length + trail.length;
+    el.setSelectionRange(pos, pos);
+  });
+}
+
+async function uploadFiles(files) {
+  if (!files?.length || uploading.value) return;
+  uploading.value = true;
+  try {
+    for (const file of files) {
+      const { url } = await api.uploadServiceNavImage(file);
+      const name = String(file.name || '图片').replace(/\.[^.]+$/, '') || '图片';
+      insertAtCursor(`![${name}](${url})`);
+    }
+  } catch (err) {
+    notify.error(err?.message || '图片上传失败');
+  } finally {
+    uploading.value = false;
+  }
+}
+
+function onPick(event) {
+  if (!props.uploadImages) return;
+  const files = [...(event.target.files || [])].filter((f) => /^image\//.test(f.type));
+  event.target.value = '';
+  uploadFiles(files);
+}
+
+function onPaste(event) {
+  if (!props.uploadImages) return;
+  const files = [...(event.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type));
+  if (!files.length) return;
+  event.preventDefault();
+  if (uploading.value) {
+    notify.warn('正在上传，请稍后再粘贴');
+    return;
+  }
+  uploadFiles(files);
+}
+
+function onWindowPaste(event) {
+  if (!props.uploadImages) return;
+  const active = document.activeElement;
+  if (active === box.value) return;
+  // 弹窗打开且焦点不在输入框时，也允许全局粘贴
+  const files = [...(event.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type));
+  if (!files.length) return;
+  event.preventDefault();
+  uploadFiles(files);
+}
+
+onMounted(() => {
+  if (props.uploadImages) window.addEventListener('paste', onWindowPaste);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('paste', onWindowPaste);
+});
 </script>
 
 <style scoped>
@@ -92,12 +181,14 @@ function heading(level) {
 .md-bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
   background: #f8fafc;
 }
-.md-bar button {
+.md-bar button,
+.img-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -108,8 +199,19 @@ function heading(level) {
   background: #fff;
   color: #344054;
   font-size: 13px;
+  cursor: pointer;
 }
-.md-bar button:hover { border-color: #bfd0f5; color: #1d4ed8; background: #eef4ff; }
+.md-bar button:hover,
+.img-btn:hover { border-color: #bfd0f5; color: #1d4ed8; background: #eef4ff; }
+.img-btn { position: relative; overflow: hidden; }
+.img-btn.busy { opacity: 0.65; pointer-events: none; }
+.img-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.paste-tip { color: #98a2b3; font-size: 12px; font-style: normal; }
 .md-split {
   flex: 1;
   min-height: 420px;
@@ -163,6 +265,12 @@ function heading(level) {
   font-size: 0.92em;
 }
 .md-preview :deep(a) { color: #2563eb; }
+.md-preview :deep(img) {
+  display: block;
+  max-width: 100%;
+  margin: 10px 0;
+  border-radius: 10px;
+}
 .md-preview :deep(.muted) { color: #98a2b3; }
 @media (max-width: 860px) {
   .md-split { grid-template-columns: 1fr; }

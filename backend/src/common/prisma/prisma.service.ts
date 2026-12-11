@@ -1,10 +1,10 @@
 import { PrismaClient } from '@prisma/client';
-import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
+import { Injectable, OnModuleInit, OnModuleDestroy, BeforeApplicationShutdown, Logger } from '@nestjs/common';
 
 @Injectable()
 export class PrismaService
   extends PrismaClient
-  implements OnModuleInit, OnModuleDestroy
+  implements OnModuleInit, OnModuleDestroy, BeforeApplicationShutdown
 {
   private readonly logger = new Logger(PrismaService.name);
 
@@ -14,13 +14,15 @@ export class PrismaService
     try {
       await this.$queryRawUnsafe('PRAGMA journal_mode=WAL;');
       await this.$queryRawUnsafe('PRAGMA busy_timeout=8000;');
-      await this.$queryRawUnsafe('PRAGMA synchronous=NORMAL;');
+      // FULL：停服/部署时减少「写在 WAL 里、主库未落盘」导致的丢账风险
+      await this.$queryRawUnsafe('PRAGMA synchronous=FULL;');
       await this.$queryRawUnsafe('PRAGMA foreign_keys=ON;');
     } catch (err) {
       this.logger.warn(`SQLite PRAGMA 设置失败: ${(err as Error)?.message || err}`);
     }
     await this.ensureCourseOrgColumns();
     await this.ensureProfitSettleColumns();
+    await this.ensureSessionSlotColumns();
     await this.migrateCourseOrgFeeBase();
     await this.ensureMonthlySettleColumns();
     await this.ensureSplitTable();
@@ -184,7 +186,90 @@ export class PrismaService
     }
   }
 
+  /**
+   * 课时收入和利润原来按「课程 + 日期」唯一，同一天多节课只留一节。
+   * 补上开始时间，并把已有记录归到当天最早的课次，其余节次由财务同步补记。
+   */
+  private async ensureSessionSlotColumns() {
+    const backfill = async () => {
+      await this.$executeRawUnsafe(`UPDATE "session_incomes"
+        SET "start_time" = (
+          SELECT substr(cs."start_time", 1, 5)
+          FROM "course_sessions" cs
+          WHERE cs."course_id" = "session_incomes"."course_id"
+            AND cs."date" = "session_incomes"."date"
+          ORDER BY CASE WHEN cs."status" = 'completed' THEN 0 ELSE 1 END, cs."start_time" ASC, cs."id" ASC
+          LIMIT 1
+        )
+        WHERE "start_time" = ''
+          AND EXISTS (
+            SELECT 1 FROM "course_sessions" cs
+            WHERE cs."course_id" = "session_incomes"."course_id"
+              AND cs."date" = "session_incomes"."date"
+          )`);
+      await this.$executeRawUnsafe(`UPDATE "profit_records"
+        SET "start_time" = (
+          SELECT si."start_time" FROM "session_incomes" si
+          WHERE si."id" = "profit_records"."session_income_id" AND si."start_time" != ''
+          LIMIT 1
+        )
+        WHERE "start_time" = '' AND "session_income_id" IS NOT NULL`);
+      await this.$executeRawUnsafe(`UPDATE "profit_records"
+        SET "start_time" = (
+          SELECT substr(cs."start_time", 1, 5)
+          FROM "course_sessions" cs
+          WHERE cs."course_id" = "profit_records"."course_id"
+            AND cs."date" = "profit_records"."session_date"
+          ORDER BY CASE WHEN cs."status" = 'completed' THEN 0 ELSE 1 END, cs."start_time" ASC, cs."id" ASC
+          LIMIT 1
+        )
+        WHERE "start_time" = ''
+          AND "session_date" IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM "course_sessions" cs
+            WHERE cs."course_id" = "profit_records"."course_id"
+              AND cs."date" = "profit_records"."session_date"
+          )`);
+    };
+    try {
+      const incomeCols = await this.$queryRawUnsafe<Array<{ name: string }>>('PRAGMA table_info(session_incomes)');
+      const incomeNames = new Set((incomeCols || []).map((row) => row.name));
+      if (incomeNames.size && !incomeNames.has('start_time')) {
+        await this.$executeRawUnsafe(`ALTER TABLE "session_incomes" ADD COLUMN "start_time" TEXT NOT NULL DEFAULT ''`);
+        this.logger.log('已补齐 session_incomes.start_time');
+      }
+      const profitCols = await this.$queryRawUnsafe<Array<{ name: string }>>('PRAGMA table_info(profit_records)');
+      const profitNames = new Set((profitCols || []).map((row) => row.name));
+      if (profitNames.size && !profitNames.has('start_time')) {
+        await this.$executeRawUnsafe(`ALTER TABLE "profit_records" ADD COLUMN "start_time" TEXT NOT NULL DEFAULT ''`);
+        this.logger.log('已补齐 profit_records.start_time');
+      }
+      if (incomeNames.size && profitNames.size) await backfill();
+      await this.$executeRawUnsafe('DROP INDEX IF EXISTS "session_incomes_user_id_course_id_date_key"');
+      await this.$executeRawUnsafe(
+        'CREATE UNIQUE INDEX IF NOT EXISTS "session_incomes_user_id_course_id_date_start_time_key" ON "session_incomes"("user_id", "course_id", "date", "start_time")',
+      );
+    } catch (err) {
+      this.logger.warn(`补齐课次时段字段失败: ${(err as Error)?.message || err}`);
+    }
+  }
+
+  /** 停服前把 WAL 刷进主库，避免只备份/替换 dev.db 时丢掉未落盘流水 */
+  private async checkpointWal(reason: string) {
+    try {
+      await this.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE);');
+      this.logger.log(`SQLite WAL checkpoint 完成（${reason}）`);
+    } catch (err) {
+      this.logger.warn(`SQLite WAL checkpoint 失败（${reason}）: ${(err as Error)?.message || err}`);
+    }
+  }
+
+  async beforeApplicationShutdown(signal?: string) {
+    await this.checkpointWal(signal || 'shutdown');
+  }
+
   async onModuleDestroy() {
+    await this.checkpointWal('destroy');
     await this.$disconnect();
   }
 }

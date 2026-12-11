@@ -254,7 +254,7 @@ export const api = {
   assignOrgCourse: (id, body) => request(`/api/admin/orgs/${id}/courses`, { method: 'POST', body }),
   unassignOrgCourse: (id, courseId) => request(`/api/admin/orgs/${id}/courses/${courseId}`, { method: 'DELETE' }),
   feePreview: (params) => request(withQuery('/api/admin/fees/preview', params)),
-  incomes: () => request('/api/admin/incomes'),
+  incomes: (params) => request(withQuery('/api/admin/incomes', params)),
   reimbursements: (params) => request(withQuery('/api/admin/reimbursements', params)),
   reimbursementsPendingCount: () => request('/api/admin/reimbursements/pending-count'),
   reviewReimbursement: (id, body) => request(`/api/admin/reimbursements/${id}/review`, { method: 'POST', body }),
@@ -361,6 +361,8 @@ export const api = {
   patchCourses: (body) => request('/api/admin/courses/batch-update', { method: 'POST', body }),
   generateCourses: (body) => request('/api/admin/courses/batch-generate', { method: 'POST', body }),
   copyCourses: (ids) => request('/api/admin/courses/batch-copy', { method: 'POST', body: { ids } }),
+  copyCoursesToSemester: (ids, semesterId) =>
+    request('/api/admin/courses/copy-to-semester', { method: 'POST', body: { ids, semesterId } }),
   categories: () => request('/api/admin/categories'),
   schools: () => request('/api/admin/schools'),
   amapConfig: () => request('/api/admin/schools/amap-config'),
@@ -532,6 +534,50 @@ export const api = {
       }
       throw new Error(payload.message || '导入失败');
     }
+    return payload.data;
+  },
+
+  eventMoments: () => request('/api/admin/events/moments'),
+  saveEventMoment: (body) => request(
+    body?.id ? `/api/admin/events/moments/${body.id}` : '/api/admin/events/moments',
+    { method: body?.id ? 'PUT' : 'POST', body },
+  ),
+  deleteEventMoment: (id) => request(`/api/admin/events/moments/${id}`, { method: 'DELETE' }),
+
+  eventContests: () => request('/api/admin/events/contests'),
+  eventContestTemplate: (slug) => request(`/api/admin/events/contests/templates/${encodeURIComponent(slug)}`),
+  saveEventContest: (body) => request(
+    body?.id ? `/api/admin/events/contests/${body.id}` : '/api/admin/events/contests',
+    { method: body?.id ? 'PUT' : 'POST', body },
+  ),
+  deleteEventContest: (id) => request(`/api/admin/events/contests/${id}`, { method: 'DELETE' }),
+
+  serviceNav: () => request('/api/admin/service-nav'),
+  saveServiceNavGroup: (body) => request(
+    body?.id ? `/api/admin/service-nav/groups/${body.id}` : '/api/admin/service-nav/groups',
+    { method: body?.id ? 'PUT' : 'POST', body },
+  ),
+  deleteServiceNavGroup: (id) => request(`/api/admin/service-nav/groups/${id}`, { method: 'DELETE' }),
+  saveServiceNavLink: (body) => request(
+    body?.id ? `/api/admin/service-nav/links/${body.id}` : '/api/admin/service-nav/links',
+    { method: body?.id ? 'PUT' : 'POST', body },
+  ),
+  deleteServiceNavLink: (id) => request(`/api/admin/service-nav/links/${id}`, { method: 'DELETE' }),
+  async uploadServiceNavImage(file) {
+    const body = new FormData();
+    body.append('file', file);
+    const response = await fetch('/api/admin/service-nav/images', {
+      method: 'POST',
+      headers: authHeaders(),
+      body,
+    });
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error(`上传失败（HTTP ${response.status}）`);
+    }
+    if (payload.code !== 0) throw new Error(payload.message || '上传失败');
     return payload.data;
   },
 

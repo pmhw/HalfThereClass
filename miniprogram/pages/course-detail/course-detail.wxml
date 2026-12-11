@@ -1,3 +1,4 @@
+<nav-bar title="{{course.title || '课程详情'}}"></nav-bar>
 <view class="page" wx:if="{{course}}">
   <view class="top-actions">
     <button class="link-btn" bindtap="copyLink">复制抢课链接</button>

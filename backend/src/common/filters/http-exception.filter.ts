@@ -45,8 +45,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
         ? HttpStatus.PAYLOAD_TOO_LARGE
         : status;
 
+    const detail =
+      exception instanceof Error
+        ? exception.stack || exception.message
+        : typeof exception === 'string'
+          ? exception
+          : JSON.stringify(exception);
     this.logger.error(
       `${request.method} ${request.url} - ${finalStatus} - ${errorMessage}`,
+      detail,
     );
 
     response.status(finalStatus).json({

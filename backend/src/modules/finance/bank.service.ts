@@ -34,6 +34,8 @@ function readUserAgent(req?: BankAuditCtx['req']) {
   return String(req?.headers?.['user-agent'] || '').trim().slice(0, 300);
 }
 
+const LAST_IMPORT_KEY = 'finance.bank.last_imported_at';
+
 @Injectable()
 export class BankTxnService {
   constructor(
@@ -84,6 +86,7 @@ export class BankTxnService {
       txnDate: string;
       txnTime: string;
       balanceCents: number | null;
+      createdAt?: Date | string | null;
     }[],
   ) {
     const latest = txns
@@ -95,9 +98,10 @@ export class BankTxnService {
         return best;
       }, null);
     const statementBalance = latest?.balanceCents == null ? null : latest.balanceCents / 100;
-    const [privateTotalCents, reserveTotalCents] = await Promise.all([
+    const [privateTotalCents, reserveTotalCents, lastImportedAt] = await Promise.all([
       this.privateAccounts.privateTotalCents(),
       this.reserves.reserveTotalCents(),
+      this.resolveLastImportedAt(txns),
     ]);
     const lockedTotal = privateTotalCents / 100;
     const reserveTotal = reserveTotalCents / 100;
@@ -107,11 +111,40 @@ export class BankTxnService {
     return {
       statementBalance,
       statementAt: latest ? `${latest.txnDate} ${latest.txnTime}` : null,
+      lastImportedAt,
       lockedTotal,
       privateTotal: lockedTotal,
       reserveTotal,
       availableBalance,
     };
+  }
+
+  /** 优先用显式记录的导入时刻；没有则回退到流水入库时间 */
+  private async resolveLastImportedAt(
+    txns: { createdAt?: Date | string | null }[],
+  ): Promise<string | null> {
+    const saved = await this.prisma.appSetting.findUnique({ where: { key: LAST_IMPORT_KEY } });
+    if (saved?.value) {
+      const d = new Date(saved.value);
+      if (!Number.isNaN(d.getTime())) return d.toISOString();
+    }
+    let latestMs = 0;
+    for (const row of txns) {
+      if (!row.createdAt) continue;
+      const ms = new Date(row.createdAt).getTime();
+      if (Number.isFinite(ms) && ms > latestMs) latestMs = ms;
+    }
+    return latestMs ? new Date(latestMs).toISOString() : null;
+  }
+
+  private async markImportedAt(at = new Date()) {
+    const value = at.toISOString();
+    await this.prisma.appSetting.upsert({
+      where: { key: LAST_IMPORT_KEY },
+      create: { key: LAST_IMPORT_KEY, value },
+      update: { value },
+    });
+    return value;
   }
 
   async availableBalanceCents() {
@@ -180,6 +213,9 @@ export class BankTxnService {
       }
     }
 
+    // 无论是否有新流水，都记一次「上次导入」时刻
+    const lastImportedAt = await this.markImportedAt();
+
     return {
       inserted,
       skipped,
@@ -189,6 +225,7 @@ export class BankTxnService {
       advanceMatched,
       advanceConfirmed,
       advancePending,
+      lastImportedAt,
     };
   }
 

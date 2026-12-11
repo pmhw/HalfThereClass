@@ -410,67 +410,46 @@ Page({
     const id = e?.currentTarget?.dataset?.id;
     const token = wx.getStorageSync('token') || '';
     const query = id ? `?id=${id}` : '';
-    wx.showLoading({ title: '导出中', mask: true });
+    const teacherName = String(
+      this.data.form?.name
+      || this.data.identity?.fields?.name
+      || '',
+    ).replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 30) || '教师';
+    const fileName = `${teacherName}-教师服务合同${id ? `-${id}` : ''}.pdf`;
+    wx.showLoading({ title: '生成 PDF…', mask: true });
     wx.downloadFile({
       url: `${config.baseUrl}/user/contract/export-file${query}`,
       header: { Authorization: token ? `Bearer ${token}` : '' },
-      success: async (res) => {
+      success: (res) => {
         wx.hideLoading();
         if (res.statusCode >= 400 || !res.tempFilePath) {
-          this.exportPdfFallback(id);
+          wx.showToast({ title: '导出失败', icon: 'none' });
           return;
         }
         let openPath = res.tempFilePath;
         try {
           const fs = wx.getFileSystemManager();
-          const dest = `${wx.env.USER_DATA_PATH}/教师服务合同-${id || 'export'}.html`;
+          const dest = `${wx.env.USER_DATA_PATH}/${fileName}`;
           fs.copyFileSync(res.tempFilePath, dest);
           openPath = dest;
         } catch (err) { /* 使用原路径 */ }
         wx.openDocument({
           filePath: openPath,
-          fileType: 'html',
+          fileType: 'pdf',
           showMenu: true,
           success: () => {
-            wx.showToast({ title: '打开后可转发，用浏览器打印为 PDF', icon: 'none', duration: 2800 });
+            wx.showToast({ title: '可点右上角分享给好友', icon: 'none', duration: 2500 });
           },
-          fail: () => this.exportPdfFallback(id),
+          fail: () => {
+            wx.showToast({ title: '无法打开 PDF', icon: 'none' });
+          },
         });
       },
       fail: () => {
         wx.hideLoading();
-        this.exportPdfFallback(id);
+        wx.showToast({ title: '下载失败，请检查网络', icon: 'none' });
       },
     });
-  },
-
-  async exportPdfFallback(id) {
-    try {
-      const data = await userService.exportContract(id);
-      const fs = wx.getFileSystemManager();
-      const path = `${wx.env.USER_DATA_PATH}/教师服务合同-${data.id || 'latest'}.html`;
-      fs.writeFileSync(path, data.html || '', 'utf8');
-      wx.openDocument({
-        filePath: path,
-        fileType: 'html',
-        showMenu: true,
-        success: () => {
-          wx.showToast({ title: '打开后可转发，用浏览器打印为 PDF', icon: 'none', duration: 2800 });
-        },
-        fail: () => {
-          wx.setClipboardData({
-            data: `${config.origin}/m/contract`,
-            success: () => wx.showToast({
-              title: '本机无法预览，已复制手机网页链接，浏览器打开后可导出 PDF',
-              icon: 'none',
-              duration: 3000,
-            }),
-          });
-        },
-      });
-    } catch (err) {
-      wx.showToast({ title: err.message || '导出失败', icon: 'none' });
-    }
   },
 
   async submit() {

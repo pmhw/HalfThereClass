@@ -1,0 +1,8 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "服务详情",
+  "enableShareAppMessage": true,
+  "enableShareTimeline": true,
+  "backgroundColor": "#f5f6f8",
+  "usingComponents": {}
+}

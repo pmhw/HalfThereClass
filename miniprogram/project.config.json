@@ -12,15 +12,54 @@
       "outputPath": ""
     },
     "useCompilerPlugins": false,
-    "minifyWXML": true
+    "minifyWXML": true,
+    "compileHotReLoad": false,
+    "coverView": true,
+    "showShadowRootInWxmlPanel": true,
+    "ignoreDevUnusedFiles": false,
+    "ignoreUploadUnusedFiles": false,
+    "bigPackageSizeSupport": true,
+    "uploadWithSourceMap": false
   },
   "compileType": "miniprogram",
+  "libVersion": "3.17.3",
   "simulatorPluginLibVersion": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      {
+        "type": "folder",
+        "value": ".preview"
+      },
+      {
+        "type": "folder",
+        "value": "node_modules"
+      },
+      {
+        "type": "folder",
+        "value": ".git"
+      },
+      {
+        "type": "folder",
+        "value": ".cursor"
+      },
+      {
+        "type": "suffix",
+        "value": ".md"
+      },
+      {
+        "type": "suffix",
+        "value": ".map"
+      },
+      {
+        "type": "suffix",
+        "value": ".log"
+      }
+    ],
     "include": []
   },
   "appid": "wxc86367b49ae26246",
   "projectname": "诺维思 NOVIS",
-  "editorSetting": {}
+  "miniprogramRoot": "./",
+  "editorSetting": {},
+  "condition": {}
 }

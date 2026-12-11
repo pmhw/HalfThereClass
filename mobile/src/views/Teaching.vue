@@ -2,7 +2,13 @@
   <div class="wrap">
     <LoginPanel v-if="!loggedIn" slogan="登录后查看授课和课时费" @success="onAuthed" />
     <div v-else class="page-tab">
-      <div class="nav"><span class="nav-title">授课</span></div>
+      <div class="nav">
+        <span class="nav-title">课表</span>
+        <div class="seg">
+          <button type="button" class="seg-item" @click="router.push('/schedule')">日历</button>
+          <button type="button" class="seg-item on">授课</button>
+        </div>
+      </div>
       <div class="subrow">
         <span class="sub">今日授课安排</span>
         <label class="chip">
@@ -157,8 +163,32 @@ function open(item) {
 
 <style scoped>
 .wrap { min-height: 100vh; background: var(--bg-color); }
-.nav { padding: calc(24 * var(--r)) calc(28 * var(--r)) 0; }
+.nav {
+  padding: calc(24 * var(--r)) calc(28 * var(--r)) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(16 * var(--r));
+}
 .nav-title { font-size: calc(40 * var(--r)); font-weight: 700; }
+.seg {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.04);
+}
+.seg-item {
+  min-width: calc(96 * var(--r));
+  height: calc(52 * var(--r));
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #667085;
+  font-size: calc(24 * var(--r));
+  font-weight: 600;
+}
+.seg-item.on { background: #2563eb; color: #fff; }
 .subrow {
   display: flex;
   align-items: center;

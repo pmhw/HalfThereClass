@@ -48,7 +48,8 @@ Page({
         page: 1,
         pageSize: 20,
       });
-      this.setData({ courseList: result.list || [] });
+      const list = (result.list || []).filter((item) => item && !item.teacherId && item.openGrab !== false);
+      this.setData({ courseList: list });
     } catch (err) {
       console.error('搜索失败', err);
     } finally {

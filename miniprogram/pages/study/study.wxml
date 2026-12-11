@@ -1,3 +1,4 @@
+<nav-bar title="课程学习"></nav-bar>
 <view class="page" wx:if="{{lesson}}">
   <!-- 视频播放区域 -->
   <view class="video-container">

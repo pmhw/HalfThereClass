@@ -213,8 +213,8 @@ export class StaffAdminController {
 
   @Perm('course.assign', 'finance.teacher')
   @Get('incomes')
-  incomes() {
-    return this.staff.incomes();
+  incomes(@Query('semesterId') semesterId?: string) {
+    return this.staff.incomes(semesterId ? Number(semesterId) : undefined);
   }
 
   @Perm('finance.reimburse')
@@ -304,6 +304,11 @@ export class TeacherPortalController {
   @Get('incomes')
   incomes(@CurrentUser('userId') userId: number) {
     return this.staff.myIncomes(userId);
+  }
+
+  @Get('teaching-stats')
+  teachingStats(@CurrentUser('userId') userId: number) {
+    return this.staff.myTeachingStats(userId);
   }
 
   @Get('reimbursements')

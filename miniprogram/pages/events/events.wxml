@@ -1,0 +1,175 @@
+<wxs module="swipe" src="../../utils/tab-swipe.wxs"></wxs>
+<view class="wrap">
+<view class="page tab-swipe-pane" style="padding-top: {{padTop}}px;" prop="{{swipeCmd}}" change:prop="{{swipe.propObserver}}" data-index="1" data-width="{{winW}}" bindtouchstart="{{swipe.touchstart}}" bindtouchmove="{{swipe.touchmove}}" bindtouchend="{{swipe.touchend}}" bindtouchcancel="{{swipe.touchcancel}}">
+  <view class="head" style="padding-right: {{side}}px;">
+    <view class="head-row" style="height: {{titleH}}px;">
+      <text class="title">赛事</text>
+    </view>
+  </view>
+
+  <block wx:if="{{tab === 'plan'}}">
+    <view class="banner" bindtap="comingSoon">
+      <view class="banner-glow"></view>
+      <view class="banner-copy">
+        <view class="banner-title">国际数学·全年赛事路线图</view>
+        <view class="banner-sub">规划 · 备赛 · 报名 · 考试 · 升学</view>
+        <view class="banner-btn">一键规划 →</view>
+      </view>
+      <view class="banner-art" aria-hidden="true">
+        <view class="art-book"></view>
+        <view class="art-trophy">
+          <view class="trophy-cup"></view>
+          <view class="trophy-stem"></view>
+          <view class="trophy-base"></view>
+        </view>
+        <view class="art-spark s1"></view>
+        <view class="art-spark s2"></view>
+      </view>
+      <view class="dots">
+        <view class="dot on"></view>
+        <view class="dot"></view>
+        <view class="dot"></view>
+      </view>
+    </view>
+
+    <scroll-view class="grades" scroll-x enable-flex enhanced show-scrollbar="{{false}}">
+      <view
+        class="grade {{grade === item ? 'on' : ''}}"
+        wx:for="{{grades}}"
+        wx:key="*this"
+        data-grade="{{item}}"
+        bindtap="onGrade"
+      >{{item}}</view>
+    </scroll-view>
+
+    <view class="road card">
+      <view class="road-head">
+        <image class="road-ico" src="/images/events-road-ico.png" mode="aspectFit"></image>
+        <text class="road-title">全年赛事路线图 · 一图看懂</text>
+      </view>
+      <view class="road-halves">
+        <text class="road-half left">上半年 · 基础与广度</text>
+        <text class="road-half right">下半年 · 提升与冲刺</text>
+      </view>
+      <image class="road-map" src="/images/events-roadmap.png" mode="widthFix"></image>
+    </view>
+
+    <view class="cal card">
+      <view class="section-head">
+        <text class="sec-title">全年赛事日历</text>
+        <view class="mode">
+          <text class="mode-item {{viewMode === 'timeline' ? 'on' : ''}}" data-mode="timeline" bindtap="onViewMode">时间轴</text>
+          <text class="mode-item {{viewMode === 'list' ? 'on' : ''}}" data-mode="list" bindtap="onViewMode">列表</text>
+        </view>
+      </view>
+
+      <scroll-view class="months" scroll-x enable-flex enhanced show-scrollbar="{{false}}">
+        <view
+          class="month {{month === item.id ? 'on' : ''}}"
+          wx:for="{{months}}"
+          wx:key="id"
+          data-month="{{item.id}}"
+          bindtap="onMonth"
+        >{{item.label}}</view>
+      </scroll-view>
+
+      <view class="empty" wx:if="{{loading}}">加载中…</view>
+      <view class="empty soft" wx:elif="{{!moments.length}}">本月暂无赛事时刻</view>
+
+      <view class="timeline" wx:elif="{{viewMode === 'timeline'}}">
+        <view class="tl-item" wx:for="{{moments}}" wx:key="id" data-slug="{{item.contestSlug}}" bindtap="openMoment">
+          <view class="tl-rail">
+            <view class="tl-dot {{item.status}}"></view>
+            <view class="tl-line" wx:if="{{index < moments.length - 1}}"></view>
+          </view>
+          <view class="moment">
+            <view class="m-badge tone-{{item.category}}">{{item.badge}}</view>
+            <view class="m-body">
+              <view class="m-title">{{item.title}}</view>
+              <view class="m-tags">
+                <text class="chip" wx:if="{{item.grades}}">{{item.grades}}</text>
+                <text class="chip status {{item.status}}">{{item.statusLabel}}</text>
+              </view>
+            </view>
+            <view class="m-date">{{item.dateLabel}}</view>
+          </view>
+        </view>
+      </view>
+
+      <block wx:else>
+        <view class="moment list" wx:for="{{moments}}" wx:key="id" data-slug="{{item.contestSlug}}" bindtap="openMoment">
+          <view class="m-badge tone-{{item.category}}">{{item.badge}}</view>
+          <view class="m-body">
+            <view class="m-title">{{item.title}}</view>
+            <view class="m-tags">
+              <text class="chip" wx:if="{{item.grades}}">{{item.grades}}</text>
+              <text class="chip status {{item.status}}">{{item.statusLabel}}</text>
+            </view>
+          </view>
+          <view class="m-date">{{item.dateLabel}}</view>
+        </view>
+      </block>
+
+      <view class="more" bindtap="comingSoon">查看全年完整赛事日历 ›</view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view class="lib-hero">
+      <view class="lib-glow"></view>
+      <view class="lib-copy">
+        <view class="lib-title">赛事合集</view>
+        <view class="lib-sub">数学 · 科学 · 计算机 · AI</view>
+      </view>
+      <image class="lib-art" src="/images/events/lib-hero.png" mode="aspectFit"></image>
+    </view>
+
+    <view class="cats">
+      <view
+        class="cat {{cat === item.id ? 'on' : ''}}"
+        wx:for="{{cats}}"
+        wx:key="id"
+        data-cat="{{item.id}}"
+        bindtap="onCat"
+      >
+        <view class="cat-ico">
+          <image class="cat-img" src="{{item.icon}}" mode="aspectFit"></image>
+        </view>
+        <text class="cat-name">{{item.name}}</text>
+      </view>
+    </view>
+
+    <view class="empty soft" wx:if="{{libLoading}}">加载中…</view>
+    <view class="empty soft" wx:elif="{{!filteredLib.length}}">暂无赛事合集</view>
+    <view class="lib-card card" wx:for="{{filteredLib}}" wx:key="slug" data-slug="{{item.slug}}" bindtap="openContest">
+      <view class="lib-badge">
+        <image class="lib-badge-img" src="{{item.icon}}" mode="aspectFit"></image>
+      </view>
+      <view class="lib-main">
+        <view class="lib-name">{{item.title}}</view>
+        <view class="lib-tags">
+          <text class="chip" wx:if="{{item.grades}}">{{item.grades}}</text>
+          <text class="chip blue">{{item.categoryLabel}}</text>
+          <text class="chip purple" wx:for="{{item.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text>
+          <text class="chip status closed" wx:if="{{item.ended}}">已结束</text>
+        </view>
+        <view class="lib-desc">{{item.summary || item.tagline}}</view>
+      </view>
+      <text class="chev">›</text>
+    </view>
+
+    <view class="cta" bindtap="comingSoon">
+      <view class="cta-title">定制我的赛事路线</view>
+      <view class="cta-sub">根据年级与目标，生成专属全年规划</view>
+      <view class="cta-btn">立即生成 →</view>
+    </view>
+  </block>
+</view>
+
+  <view class="seg-float">
+    <view class="seg">
+      <view class="seg-item {{tab === 'plan' ? 'on' : ''}}" data-tab="plan" bindtap="onTab">赛事规划</view>
+      <view class="seg-item {{tab === 'lib' ? 'on' : ''}}" data-tab="lib" bindtap="onTab">赛事合集</view>
+    </view>
+  </view>
+</view>

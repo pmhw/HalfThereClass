@@ -306,6 +306,8 @@ select:not([multiple]) option:disabled {
 .nav-sub {
   height: 34px; padding: 0 10px; color: var(--muted); font-size: 13px; font-weight: 500; gap: 8px;
 }
+.nav-item .ui-icon { width: 18px; height: 18px; font-size: 18px; }
+.nav-sub .ui-icon { width: 15px; height: 15px; font-size: 15px; }
 .nav-sub svg { width: 15px; height: 15px; }
 .nav-sub:hover { background: #f8fafc; color: #344054; }
 .nav-sub.active {
@@ -543,6 +545,7 @@ select:not([multiple]) option:disabled {
   font-weight: 500;
 }
 .workspace-refresh:hover { background: #f8fafc; border-color: #d0d5dd; }
+.workspace-refresh .ui-icon { width: 14px; height: 14px; font-size: 14px; }
 .workspace-refresh svg { width: 14px; height: 14px; }
 
 .content {
@@ -811,6 +814,7 @@ tr.on > td.col-actions { background: #eef4ff; }
   place-items: center;
   transition: background .15s ease, border-color .15s ease, color .15s ease, transform .15s ease;
 }
+.action-btn .ui-icon { width: 16px; height: 16px; font-size: 16px; }
 .action-btn svg { width: 16px; height: 16px; }
 .action-btn:hover:not(:disabled) { background: #eef4ff; border-color: #bfdbfe; }
 .action-btn:active:not(:disabled) { transform: translateY(1px); }
@@ -881,6 +885,7 @@ html.page-modal-open, html.page-modal-open body { overflow: hidden; }
   display: grid; place-items: center;
   background: var(--primary-soft); color: var(--primary);
 }
+.page-modal-icon .ui-icon { width: 18px; height: 18px; font-size: 18px; }
 .page-modal-icon svg { width: 18px; height: 18px; }
 .page-modal-head h3, .modal h3, .drawer h3 { margin: 0; font-size: 17px; font-weight: 650; color: #0f172a; line-height: 1.35; }
 .page-modal-head p { margin: 4px 0 0; color: #64748b; font-size: 13px; line-height: 1.45; }
@@ -1231,6 +1236,7 @@ html.page-modal-open, html.page-modal-open body { overflow: hidden; }
   width: 40px; height: 40px; border-radius: var(--radius-md);
   display: grid; place-items: center; flex: none;
 }
+.kpi-icon .ui-icon { width: 20px; height: 20px; font-size: 20px; }
 .kpi-icon svg { width: 20px; height: 20px; }
 .kpi-icon.blue { background: var(--primary-soft); color: var(--primary); }
 .kpi-icon.green { background: var(--green-soft); color: var(--green); }

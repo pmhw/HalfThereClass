@@ -300,7 +300,10 @@ export class ScheduleService {
     };
   }
 
-  /** 下学期延续：切到新学期，可选清空老师重新抢课或指定新老师，并生成课次 */
+  /**
+   * 下学期延续 / 复制到学期：切到新学期。
+   * 默认清空老师、下架（不进大厅），课表需另行配置；上学期课次仍按 semesterId 保留。
+   */
   async continueCourse(
     courseId: number,
     body: {
@@ -308,6 +311,7 @@ export class ScheduleService {
       clearTeacher?: boolean;
       teacherId?: number | string | null;
       grabAt?: string | null;
+      publish?: boolean;
       slots?: { weekday: number; startTime: string; endTime?: string | null }[];
       count?: number;
     },
@@ -351,6 +355,7 @@ export class ScheduleService {
       : (body.grabAt === '' || body.grabAt == null ? null : new Date(body.grabAt));
     if (grabAt && Number.isNaN(grabAt.getTime())) throw new BadRequestException('开抢时间不正确');
 
+    const status = body.publish === true ? 1 : 0;
     await this.prisma.course.update({
       where: { id: courseId },
       data: {
@@ -358,7 +363,7 @@ export class ScheduleService {
         teacherId: nextTeacherId,
         seats: nextTeacherId ? 0 : 1,
         grabAt,
-        status: 1,
+        status,
       },
     });
 
@@ -377,8 +382,46 @@ export class ScheduleService {
       activeSemesterId: semesterId,
       teacherId: nextTeacherId,
       previousTeacherId: prevTeacherId,
+      status,
       generated,
     };
+  }
+
+  /** 批量：把往期课程挂到目标学期，不绑老师、默认下架，不生成课表 */
+  async copyCoursesToSemester(courseIds: number[], semesterId: number, actor?: any) {
+    const ids = [...new Set((courseIds || []).map(Number).filter((id) => Number.isFinite(id) && id > 0))];
+    if (!ids.length) throw new BadRequestException('请选择课程');
+    if (!Number.isFinite(semesterId) || semesterId <= 0) throw new BadRequestException('请选择目标学期');
+    const semester = await this.prisma.semester.findUnique({ where: { id: semesterId } });
+    if (!semester) throw new NotFoundException('学期不存在');
+    const results = [];
+    for (const id of ids) {
+      const course = await this.prisma.course.findUnique({ where: { id } });
+      if (!course) continue;
+      await this.assertOwnCourse(actor, id);
+      if (course.activeSemesterId === semesterId) {
+        if (course.teacherId && course.activeSemesterId) {
+          await this.prisma.courseTermTeacher.updateMany({
+            where: { courseId: id, semesterId, endedAt: null },
+            data: { endedAt: new Date() },
+          });
+        }
+        await this.prisma.course.update({
+          where: { id },
+          data: { teacherId: null, seats: 1, status: 0 },
+        });
+        results.push({ id, activeSemesterId: semesterId, teacherId: null, status: 0 });
+        continue;
+      }
+      results.push(
+        await this.continueCourse(
+          id,
+          { semesterId, clearTeacher: true, publish: false, teacherId: null },
+          actor,
+        ),
+      );
+    }
+    return { count: results.length, items: results };
   }
 
   async assignTermTeacher(courseId: number, semesterId: number, teacherId: number) {
@@ -417,10 +460,11 @@ export class ScheduleService {
         session.courseId,
         session.date,
         await this.resolveSessionTeacher(session),
+        session.startTime,
       );
       if (teacherId) {
         try {
-          await this.staffService.settle(teacherId, session.courseId, session.date, { exclusive: true });
+          await this.staffService.settle(teacherId, session.courseId, session.date, { exclusive: true, startTime: session.startTime });
         } catch {
           /* 费用未配置时忽略，课次仍记已上 */
         }
@@ -705,10 +749,13 @@ export class ScheduleService {
 
   async calendar(month: string, userId?: number) {
     if (!/^\d{4}-\d{2}$/.test(month || '')) throw new BadRequestException('月份格式应为 YYYY-MM');
-    await this.completeDueSessions();
     const [year, mon] = month.split('-').map(Number);
     const start = `${month}-01`;
     const end = this.formatDate(new Date(year, mon, 0));
+    if (!userId) {
+      return { month, generated: false, sessions: [], marks: this.monthMarks(start, end) };
+    }
+    await this.completeDueSessions();
     const open = await this.currentOpenSemester();
     const sessions = await this.prisma.courseSession.findMany({
       where: {
@@ -730,16 +777,16 @@ export class ScheduleService {
       sessions: sessions.map((item) => ({
         id: item.id,
         date: item.date,
-        startTime: item.startTime,
-        endTime: item.endTime,
+        startTime: item.startTime || '',
+        endTime: item.endTime || '',
         status: item.status,
         kind: item.kind,
-        note: item.note,
+        note: item.note || '',
         courseId: item.courseId,
-        title: item.course.title,
-        school: item.course.school,
-        classroom: item.course.classroom,
-        gradeLabel: item.course.gradeLabel,
+        title: item.course.title || '',
+        school: item.course.school || '',
+        classroom: item.course.classroom || '',
+        gradeLabel: item.course.gradeLabel || '',
         teacherId: item.course.teacherId,
         isMine: !!userId && item.course.teacherId === userId,
         label: this.sessionLabel(item),

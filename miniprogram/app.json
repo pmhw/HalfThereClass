@@ -4,6 +4,11 @@
     "pages/course-list/course-list",
     "pages/course-detail/course-detail",
     "pages/schedule/schedule",
+    "pages/events/events",
+    "pages/event-detail/event-detail",
+    "pages/services/services",
+    "pages/service-article/service-article",
+    "pages/search/search",
     "pages/adjust/adjust",
     "pages/certify/certify",
     "pages/contract/contract",
@@ -11,8 +16,13 @@
     "pages/teaching/teaching",
     "pages/income/income",
     "pages/reimburse/reimburse",
+    "pages/checkin/checkin",
+    "pages/comment/comment",
+    "pages/order/order",
+    "pages/study/study",
     "pages/my/my",
     "pages/profile/profile",
+    "pages/webview/webview",
     "pages/login/login",
     "pages/frozen/frozen"
   ],
@@ -21,7 +31,8 @@
     "navigationBarBackgroundColor": "#ffffff",
     "navigationBarTitleText": "诺维思",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f7f8fa"
+    "backgroundColor": "#f7f8fa",
+    "homeButton": true
   },
   "tabBar": {
     "custom": true,
@@ -37,16 +48,22 @@
         "selectedIconPath": "images/tab-home-active.png"
       },
       {
+        "pagePath": "pages/events/events",
+        "text": "赛事",
+        "iconPath": "images/tab-events.png",
+        "selectedIconPath": "images/tab-events-active.png"
+      },
+      {
+        "pagePath": "pages/services/services",
+        "text": "服务",
+        "iconPath": "images/tab-service.png",
+        "selectedIconPath": "images/tab-service-active.png"
+      },
+      {
         "pagePath": "pages/schedule/schedule",
         "text": "课表",
         "iconPath": "images/tab-cal.png",
         "selectedIconPath": "images/tab-cal-active.png"
-      },
-      {
-        "pagePath": "pages/teaching/teaching",
-        "text": "授课",
-        "iconPath": "images/tab-teach.png",
-        "selectedIconPath": "images/tab-teach-active.png"
       },
       {
         "pagePath": "pages/my/my",
@@ -57,6 +74,7 @@
     ]
   },
   "usingComponents": {
+    "nav-bar": "/components/nav-bar/nav-bar",
     "course-card": "/components/course-card/course-card",
     "lesson-item": "/components/lesson-item/lesson-item",
     "empty": "/components/empty/empty",

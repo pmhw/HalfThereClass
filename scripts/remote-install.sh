@@ -438,14 +438,29 @@ download_release() {
   green "下载完成 ($(du -h "${ARCHIVE_PATH}" | awk '{print $1}'))"
 }
 
+# SQLite WAL：只拷贝 dev.db 会丢掉尚未 checkpoint 的写入。
+# 保留前尽量 TRUNCATE；失败则连 -wal/-shm 一起带走。恢复前清掉目标侧旧 wal/shm，避免世代错配。
+checkpoint_sqlite_db() {
+  local db="$1"
+  [[ -f "${db}" ]] || return 0
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "${db}" "PRAGMA busy_timeout=5000; PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null 2>&1 || true
+  fi
+}
+
 preserve_runtime() {
   local keep="/tmp/halfthere-keep-$$"
+  local db="${INSTALL_DIR}/backend/prisma/dev.db"
   mkdir -p "${keep}"
   if [[ -f "${INSTALL_DIR}/backend/.env" ]]; then
     cp -a "${INSTALL_DIR}/backend/.env" "${keep}/.env"
   fi
-  if [[ -f "${INSTALL_DIR}/backend/prisma/dev.db" ]]; then
-    cp -a "${INSTALL_DIR}/backend/prisma/dev.db" "${keep}/dev.db"
+  if [[ -f "${db}" ]]; then
+    checkpoint_sqlite_db "${db}"
+    cp -a "${db}" "${keep}/dev.db"
+    # checkpoint 失败时 WAL 仍可能有数据，必须一并保留
+    [[ -f "${db}-wal" ]] && cp -a "${db}-wal" "${keep}/dev.db-wal"
+    [[ -f "${db}-shm" ]] && cp -a "${db}-shm" "${keep}/dev.db-shm"
   fi
   if [[ -d "${INSTALL_DIR}/backend/uploads" ]]; then
     cp -a "${INSTALL_DIR}/backend/uploads" "${keep}/uploads"
@@ -454,12 +469,21 @@ preserve_runtime() {
 }
 
 restore_runtime() {
+  local db="${INSTALL_DIR}/backend/prisma/dev.db"
   mkdir -p "${INSTALL_DIR}/backend/prisma"
   if [[ -f "${KEEP_DIR}/.env" ]]; then
     cp -a "${KEEP_DIR}/.env" "${INSTALL_DIR}/backend/.env"
   fi
   if [[ -f "${KEEP_DIR}/dev.db" ]]; then
-    cp -a "${KEEP_DIR}/dev.db" "${INSTALL_DIR}/backend/prisma/dev.db"
+    # 先丢掉目标侧可能不匹配的 WAL，再按备份集还原
+    rm -f "${db}-wal" "${db}-shm"
+    cp -a "${KEEP_DIR}/dev.db" "${db}"
+    if [[ -f "${KEEP_DIR}/dev.db-wal" ]]; then
+      cp -a "${KEEP_DIR}/dev.db-wal" "${db}-wal"
+    fi
+    if [[ -f "${KEEP_DIR}/dev.db-shm" ]]; then
+      cp -a "${KEEP_DIR}/dev.db-shm" "${db}-shm"
+    fi
   fi
   if [[ -d "${KEEP_DIR}/uploads" ]]; then
     rm -rf "${INSTALL_DIR}/backend/uploads"

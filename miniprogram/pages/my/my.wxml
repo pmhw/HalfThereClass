@@ -1,132 +1,210 @@
-<view style="padding-top: {{padTop}}px;">
+<wxs module="swipe" src="../../utils/tab-swipe.wxs"></wxs>
+<view class="page tab-swipe-pane" style="padding-top: {{padTop}}px;" prop="{{swipeCmd}}" change:prop="{{swipe.propObserver}}" data-index="4" data-width="{{winW}}" bindtouchstart="{{swipe.touchstart}}" bindtouchmove="{{swipe.touchmove}}" bindtouchend="{{swipe.touchend}}" bindtouchcancel="{{swipe.touchcancel}}">
   <login-panel wx:if="{{!isLogin}}" slogan="登录后管理认证、收入和调课" bind:success="onShow" />
-  <view class="page" wx:else>
-    <view class="nav" style="height: {{titleH}}px; padding-right: {{side}}px;">
-      <text class="nav-title">我的</text>
+  <block wx:else>
+    <view class="nav" style="padding-right: {{side}}px;">
+      <view class="nav-row" style="height: {{titleH}}px;">
+        <text class="nav-title">我的</text>
+      </view>
+      <text class="nav-sub">学习让未来更有可能</text>
     </view>
 
-    <view class="profile" bindtap="goCert">
-      <view class="who">
-        <view class="avatar">
-          <image wx:if="{{userInfo.avatar}}" src="{{userInfo.avatar}}" mode="aspectFill"></image>
-          <text wx:else>{{avatarText}}</text>
+    <view class="dev-bar" wx:if="{{devMode}}">
+      <text class="dev-tag">开发版</text>
+      <text class="dev-text">{{devImpersonating ? '正在模拟其他老师' : '可切换任意老师查看'}}</text>
+      <text class="dev-act" bindtap="openDevSwitch">切换</text>
+      <text class="dev-act" wx:if="{{devImpersonating}}" bindtap="restoreDevAccount">还原</text>
+    </view>
+
+    <view class="dev-mask" wx:if="{{devOpen}}" bindtap="closeDevSwitch">
+      <view class="dev-sheet" catchtap="noop">
+        <view class="dev-head">
+          <text>切换老师</text>
+          <text class="dev-x" bindtap="closeDevSwitch">关闭</text>
         </view>
-        <view class="info">
-          <view class="name">{{userInfo.nickname || '老师'}}</view>
-          <view class="badge on" wx:if="{{cert.status === 'approved' && cert.contractSigned}}">
-            <view class="tick"></view>
-            <text>认证教师 · {{cert.teacherNo}}</text>
+        <view class="dev-search">
+          <input
+            placeholder="姓名 / 工号 / 手机号"
+            value="{{devKeyword}}"
+            confirm-type="search"
+            bindinput="onDevKeyword"
+            bindconfirm="searchDevTeachers"
+          />
+          <text bindtap="searchDevTeachers">搜索</text>
+        </view>
+        <scroll-view class="dev-list" scroll-y>
+          <view class="dev-empty" wx:if="{{devLoading}}">加载中…</view>
+          <view
+            class="dev-item"
+            wx:for="{{devList}}"
+            wx:key="id"
+            data-id="{{item.id}}"
+            data-name="{{item.name}}"
+            bindtap="switchDevTeacher"
+          >
+            <text class="dev-name">{{item.name}}</text>
+            <text class="dev-meta">{{item.teacherNo || '无工号'}} · {{item.phone || '无手机'}} · {{item.certStatus || item.role}}</text>
           </view>
-          <view class="badge" wx:elif="{{cert.contractPending}}">合同审核中</view>
-          <view class="badge" wx:elif="{{cert.status === 'approved' && cert.contractDue}}">需重签本学期合同</view>
-          <view class="badge" wx:elif="{{cert.status === 'approved'}}">认证已通过 · 待签合同</view>
-          <view class="badge" wx:elif="{{cert.status === 'pending'}}">认证审核中</view>
-          <view class="badge" wx:elif="{{cert.status === 'rejected'}}">认证未通过，可重新提交</view>
-          <view class="badge" wx:else>未认证</view>
-          <view class="slogan">用教育点亮更多孩子的未来</view>
-        </view>
-        <text class="chev">›</text>
+          <view class="dev-empty" wx:if="{{!devLoading && !devList.length}}">没有匹配的老师</view>
+        </scroll-view>
       </view>
-      <view class="stats">
-        <view class="stat">
-          <text class="num">{{summary.total}}</text>
-          <text>累计授课(节)</text>
+    </view>
+
+    <view class="profile-wrap">
+      <view class="profile" bindtap="goCert">
+        <view class="planet"></view>
+        <view class="who">
+          <view class="avatar">
+            <image wx:if="{{userInfo.avatar}}" src="{{userInfo.avatar}}" mode="aspectFill"></image>
+            <text wx:else>{{avatarText}}</text>
+          </view>
+          <view class="info">
+            <view class="name-row">
+              <text class="name">{{cert.realName || userInfo.certRealName || userInfo.nickname || '老师'}}</text>
+              <text class="role-tag">{{roleLabel}}</text>
+            </view>
+            <view class="badge on" wx:if="{{cert.status === 'approved' && cert.contractSigned}}">
+              <image class="badge-ico" src="/images/ui/ico-safe.png" mode="aspectFit"></image>
+              <text>认证教师 · {{cert.teacherNo}}</text>
+            </view>
+            <view class="badge" wx:elif="{{cert.contractPending}}">合同审核中</view>
+            <view class="badge" wx:elif="{{cert.status === 'approved' && cert.contractDue}}">需重签本学期合同</view>
+            <view class="badge" wx:elif="{{cert.status === 'approved'}}">认证已通过 · 待签合同</view>
+            <view class="badge" wx:elif="{{cert.status === 'pending'}}">认证审核中</view>
+            <view class="badge" wx:elif="{{cert.status === 'rejected'}}">认证未通过，可重新提交</view>
+            <view class="badge" wx:else>未认证</view>
+            <view class="slogan">用教育点亮更多孩子的未来</view>
+          </view>
+          <text class="chev light">›</text>
         </view>
-        <view class="vline"></view>
-        <view class="stat">
-          <text class="num">{{summary.month}}</text>
-          <text>本月授课(节)</text>
-        </view>
-        <view class="vline"></view>
-        <view class="stat">
-          <text class="num">{{summary.ratingText}}</text>
-          <text>学生评分</text>
+        <view class="stats">
+          <view class="stat" bindtap="goIncome" hover-class="stat-press" hover-stay-time="80">
+            <image class="stat-img" src="/images/ui/ico-award.png" mode="aspectFit"></image>
+            <text class="num">{{summary.total}}</text>
+            <text class="stat-label">累计授课(节)</text>
+          </view>
+          <view class="vline"></view>
+          <view class="stat" bindtap="goIncome" hover-class="stat-press" hover-stay-time="80">
+            <image class="stat-img" src="/images/ui/ico-cal.png" mode="aspectFit"></image>
+            <text class="num">{{summary.month}}</text>
+            <text class="stat-label">本月授课(节)</text>
+          </view>
+          <view class="vline"></view>
+          <view class="stat">
+            <image class="stat-img" src="/images/ui/ico-edu.png" mode="aspectFit"></image>
+            <text class="num">{{summary.ratingText}}</text>
+            <text class="stat-label">学生评分</text>
+          </view>
         </view>
       </view>
     </view>
 
-    <view class="menu">
-      <view class="item" bindtap="openBindPhone">
-        <view class="ico phone"></view>
-        <text>绑定手机号</text>
-        <text class="need" wx:if="{{!userInfo.phone}}">未绑定</text>
-        <text class="phone-val" wx:else>{{userInfo.phone}}</text>
-        <text class="chev">›</text>
+    <view class="section">
+      <view class="sec-title">账户</view>
+      <view class="menu">
+        <view class="item" bindtap="openBindPhone">
+          <view class="ico-wrap green">
+            <image class="ico-img" src="/images/ui/ico-phone.png" mode="aspectFit"></image>
+          </view>
+          <text class="item-label">绑定手机号</text>
+          <text class="need" wx:if="{{!userInfo.phone}}">未绑定</text>
+          <text class="phone-val" wx:else>{{phoneMasked}}</text>
+          <text class="chev">›</text>
+        </view>
       </view>
-      <view class="item" bindtap="goTeaching">
-        <view class="ico book"></view>
-        <text>我的授课</text>
-        <text class="chev">›</text>
+    </view>
+
+    <view class="section">
+      <view class="sec-title">常用功能</view>
+      <view class="grid">
+        <view class="grid-item" bindtap="goSchedule">
+          <view class="ico-wrap blue">
+            <image class="ico-img" src="/images/ui/ico-cal.png" mode="aspectFit"></image>
+          </view>
+          <text>课表/授课</text>
+        </view>
+        <view class="grid-item" bindtap="goCourses">
+          <view class="ico-wrap orange">
+            <image class="ico-img" src="/images/ui/ico-course.png" mode="aspectFit"></image>
+          </view>
+          <text>课程大厅</text>
+        </view>
+        <view class="grid-item" bindtap="goAdjust">
+          <view class="ico-wrap cyan">
+            <image class="ico-img" src="/images/ui/ico-swap.png" mode="aspectFit"></image>
+          </view>
+          <text>登记调课</text>
+        </view>
+        <view class="grid-item" bindtap="goProfile">
+          <view class="ico-wrap purple">
+            <image class="ico-img" src="/images/ui/ico-edit.png" mode="aspectFit"></image>
+          </view>
+          <text>编辑资料</text>
+        </view>
       </view>
-      <view class="item" bindtap="goSchedule">
-        <view class="ico cal"></view>
-        <text>课程时刻表</text>
-        <text class="chev">›</text>
+    </view>
+
+    <view class="section">
+      <view class="sec-title">财务与认证</view>
+      <view class="grid">
+        <view class="grid-item" bindtap="goIncome">
+          <view class="ico-wrap purple">
+            <image class="ico-img" src="/images/ui/ico-wallet.png" mode="aspectFit"></image>
+          </view>
+          <text>累计授课</text>
+        </view>
+        <view class="grid-item" bindtap="goReimburse">
+          <view class="ico-wrap orange">
+            <image class="ico-img" src="/images/ui/ico-invoice.png" mode="aspectFit"></image>
+          </view>
+          <text>报销单</text>
+        </view>
+        <view class="grid-item" bindtap="goCert">
+          <view class="ico-wrap slate">
+            <image class="ico-img" src="/images/ui/ico-safe.png" mode="aspectFit"></image>
+          </view>
+          <text>认证资料</text>
+        </view>
+        <view class="grid-item" bindtap="goContract">
+          <view class="ico-wrap teal">
+            <image class="ico-img" src="/images/ui/ico-contract.png" mode="aspectFit"></image>
+          </view>
+          <text>{{needSignContract ? (cert.contractPending ? '合同审核' : '签订合同') : '我的合同'}}</text>
+        </view>
       </view>
-      <view class="item" bindtap="goCourses">
-        <view class="ico cap"></view>
-        <text>课程大厅</text>
-        <text class="chev">›</text>
-      </view>
-      <view class="item" bindtap="goIncome">
-        <view class="ico wallet"></view>
-        <text>我的收入</text>
-        <text class="chev">›</text>
-      </view>
-      <view class="item" bindtap="goReimburse">
-        <view class="ico bill"></view>
-        <text>报销单</text>
-        <text class="chev">›</text>
-      </view>
-      <view class="item" bindtap="goAdjust">
-        <view class="ico swap"></view>
-        <text>登记调课</text>
-        <text class="chev">›</text>
-      </view>
-      <view class="item" bindtap="goProfile">
-        <view class="ico user"></view>
-        <text>编辑资料</text>
-        <text class="chev">›</text>
-      </view>
-      <view class="item" bindtap="goCert">
-        <view class="ico shield"></view>
-        <text>认证资料</text>
-        <text class="chev">›</text>
-      </view>
-      <view class="item" wx:if="{{cert.status === 'approved' && (cert.contractDue || cert.contractPending || !cert.contractSigned)}}" bindtap="goContract">
-        <view class="ico shield"></view>
-        <text>签订合同</text>
-        <text class="need">{{cert.contractPending ? '审核中' : (cert.contractDue ? '需重签' : '未签订')}}</text>
-        <text class="chev">›</text>
-      </view>
-      <view class="item" wx:if="{{cert.contractSigned || (cert.history && cert.history.length)}}" bindtap="goContract">
-        <view class="ico file"></view>
-        <text>我的合同 / 导出 PDF</text>
+    </view>
+
+    <view class="menu solo" wx:if="{{hasContract}}" bindtap="goContract">
+      <view class="item">
+        <view class="ico-wrap teal">
+          <image class="ico-img" src="/images/ui/ico-file.png" mode="aspectFit"></image>
+        </view>
+        <text class="item-label">我的合同 / 导出 PDF</text>
         <text class="chev">›</text>
       </view>
     </view>
 
     <view class="logout" bindtap="logout">
-      <view class="door"></view>
       <text>退出登录</text>
     </view>
-  </view>
+  </block>
 
   <view class="mask" wx:if="{{showBind}}" catchtouchmove="noop">
     <view class="sheet" catchtap="noop">
       <view class="sheet-head">
-        <text class="sheet-title">绑定手机号</text>
+        <text class="sheet-title">{{bindEditing ? '修改手机号' : '绑定手机号'}}</text>
         <text class="sheet-close" bindtap="closeBindPhone">×</text>
       </view>
-      <view class="sheet-tip">绑定后可与网页端同一账号登录；若手机号已在网页注册，将自动合并并保留认证资料。</view>
+      <view class="sheet-tip" wx:if="{{bindEditing}}">可查看并修改完整手机号；修改后需重新获取验证码完成验证。</view>
+      <view class="sheet-tip" wx:else>绑定后可与网页端同一账号登录；若手机号已在网页注册，将自动合并并保留认证资料。</view>
       <input class="field" type="number" maxlength="11" placeholder="手机号" value="{{bindPhone}}" bindinput="onBindPhoneInput" />
       <view class="code-row">
         <input class="field code" type="number" maxlength="6" placeholder="验证码" value="{{bindCode}}" bindinput="onBindCodeInput" />
-        <button class="code-btn" disabled="{{sending || cooldown > 0}}" bindtap="sendBindCode">
-          {{cooldown > 0 ? cooldown + 's' : (sending ? '发送中' : '获取验证码')}}
+        <button class="code-btn" disabled="{{sending || cooldown > 0 || bindSame}}" bindtap="sendBindCode">
+          {{cooldown > 0 ? cooldown + 's' : (bindSame ? '号码未变更' : (sending ? '发送中' : '获取验证码'))}}
         </button>
       </view>
-      <button class="btn btn-primary btn-block" loading="{{binding}}" bindtap="submitBindPhone">确认绑定</button>
+      <button class="btn btn-primary btn-block" loading="{{binding}}" bindtap="submitBindPhone">{{bindEditing ? '确认修改' : '确认绑定'}}</button>
     </view>
   </view>
 </view>

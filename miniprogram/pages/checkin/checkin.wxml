@@ -1,3 +1,4 @@
+<nav-bar title="上课签到"></nav-bar>
 <view class="page" wx:if="{{info}}">
   <view class="title">{{info.course.title}}</view>
   <view class="time">{{info.course.startTime}} - {{info.course.endTime}}</view>

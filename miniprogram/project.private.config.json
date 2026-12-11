@@ -2,14 +2,17 @@
   "libVersion": "3.17.3",
   "projectname": "诺维思 NOVIS",
   "setting": {
-    "urlCheck": true,
+    "urlCheck": false,
     "coverView": true,
     "lazyloadPlaceholderEnable": false,
     "skylineRenderEnable": false,
     "preloadBackgroundData": false,
     "autoAudits": false,
     "showShadowRootInWxmlPanel": true,
-    "compileHotReLoad": true,
-    "bigPackageSizeSupport": false
-  }
+    "compileHotReLoad": false,
+    "bigPackageSizeSupport": true,
+    "ignoreDevUnusedFiles": false,
+    "ignoreUploadUnusedFiles": false
+  },
+  "description": "本地私有配置。若报 EMFILE 或 path undefined：完全退出开发者工具后重开；只打开 miniprogram 目录；不要同时开多个工程。"
 }

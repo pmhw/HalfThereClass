@@ -4,6 +4,11 @@
       <div>
         <h1>浦发银行</h1>
         <p>对账恒等式：账户余额 = 当前可用 + 企业私户 + 对公预留。税费/开票/留存与银行杂费进「对公预留」。财务密码验证一次后，本浏览器各财务页共用，连续操作无需反复输入。</p>
+        <p class="import-stamp" :class="{ empty: !summary.lastImportedAt }">
+          <span class="import-stamp-label">上次导入</span>
+          <strong>{{ summary.lastImportedAt ? formatAuditTime(summary.lastImportedAt) : '尚未导入过交易单' }}</strong>
+          <em v-if="summary.statementAt">账单余额截止 {{ summary.statementAt }}</em>
+        </p>
       </div>
       <div class="actions">
         <input ref="fileInput" class="file" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="onFile" />
@@ -17,7 +22,7 @@
         <article class="card kpi">
           <div class="label">账户余额</div>
           <div class="value">{{ summary.statementBalance == null ? '—' : money(summary.statementBalance) }}</div>
-          <div class="meta"><span class="flat">{{ summary.statementAt || '导入原值' }}</span></div>
+          <div class="meta"><span class="flat">{{ summary.statementAt ? `账单截止 ${summary.statementAt}` : '导入后显示' }}</span></div>
         </article>
         <article class="card kpi">
           <div class="label">当前可用余额</div>
@@ -99,6 +104,7 @@
               <small>
                 <template v-if="acc.advanced">已垫付 {{ money(acc.advanced) }} · </template>
                 可划出 {{ money(acc.withdrawable) }}
+                <template v-if="latestOutHint(acc)"> · 最近{{ latestOutHint(acc) }}</template>
               </small>
             </button>
             <div class="private-ops">
@@ -113,7 +119,8 @@
                   <em class="entry-kind" :class="entry.kind">{{ entry.kindLabel }}</em>
                   <span class="entry-amt" :class="entry.direction">{{ entry.direction === 'in' ? '+' : '−' }}{{ money(entry.amount) }}</span>
                 </div>
-                <small v-if="entry.note" class="entry-note">{{ entry.note }}</small>
+                <small v-if="entry.detail" class="entry-detail">{{ entry.detail }}</small>
+                <small v-else-if="entry.note" class="entry-note">{{ entry.note }}</small>
                 <small>{{ formatAuditTime(entry.createdAt) }} · {{ entry.adminName || '管理员' }}</small>
               </div>
             </div>
@@ -482,13 +489,13 @@
               <div v-else>
                 <small>可扣除</small>
                 <strong class="warn">{{ money(adjustTarget.withdrawable) }}</strong>
-                <em>扣除后回可用余额</em>
+                <em>记「扣除划回可用」流水</em>
               </div>
             </div>
             <p class="hint">
               {{ adjustForm.direction === 'plus'
                 ? '从当前可用余额增加至该企业私户，必须填写备注。'
-                : '从该企业私户扣除并释放回可用余额，必须填写备注。' }}
+                : '点「− 扣除」会记一条「扣除划回可用」流水（私户减少、可用回升）。若要用「划出」按钮，流水名称是「划出到可用余额」。' }}
             </p>
             <form class="alloc-form adjust-form" novalidate @submit.prevent="submitAdjust">
               <div class="dir-switch">
@@ -523,6 +530,7 @@
         <div class="bank-drop-card">
           <strong>{{ importing ? '正在导入…' : '松开即可导入交易单' }}</strong>
           <span>浦发交易查询表（旧版备注列 / 新版 etabBill 交易附言），xls 或 xlsx</span>
+          <span class="drop-stamp">上次导入：{{ summary.lastImportedAt ? formatAuditTime(summary.lastImportedAt) : '尚未导入' }}</span>
         </div>
       </div>
     </Teleport>
@@ -542,7 +550,7 @@ const { loading, error, ready, run, bindLoad } = usePageLoad();
 const data = ref({
   txns: [],
   people: [],
-  summary: { statementBalance: null, statementAt: null, lockedTotal: 0, privateTotal: 0, reserveTotal: 0, availableBalance: null },
+  summary: { statementBalance: null, statementAt: null, lastImportedAt: null, lockedTotal: 0, privateTotal: 0, reserveTotal: 0, availableBalance: null },
   lockOwners: [],
   privateAccounts: [],
   advances: { list: [], totals: { pool: 0, owed: 0, pendingRepay: 0 } },
@@ -616,6 +624,21 @@ function closeReserveDetail() {
 function togglePrivate(id) {
   privateOpenId.value = privateOpenId.value === id ? null : id;
 }
+
+/** Collapsed card hint: latest outflow so 划扣 isn't only visible after expand. */
+function latestOutHint(acc) {
+  const entry = (acc?.entries || []).find((e) =>
+    ['out_alloc', 'adjust_minus', 'withdraw_available'].includes(e.kind),
+  );
+  if (!entry) return '';
+  const label = entry.kind === 'out_alloc'
+    ? '划扣'
+    : entry.kind === 'withdraw_available'
+      ? '划出'
+      : '扣除';
+  return `${label} ${money(entry.amount)}`;
+}
+
 const pendingRepays = computed(() => {
   const list = [];
   for (const adv of advances.value) {
@@ -1366,6 +1389,59 @@ bindLoad(load);
 
 <style scoped>
 .file { display: none; }
+.import-stamp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #b2ddff;
+  background: linear-gradient(180deg, #f5f9ff 0%, #eef4ff 100%);
+  color: #175cd3;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.import-stamp.empty {
+  border-color: #e4e7ec;
+  background: #f8fafc;
+  color: #667085;
+}
+.import-stamp-label {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #175cd3;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.import-stamp.empty .import-stamp-label {
+  background: #98a2b3;
+}
+.import-stamp strong {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #101828;
+}
+.import-stamp.empty strong { color: #667085; font-weight: 600; }
+.import-stamp em {
+  font-style: normal;
+  color: #667085;
+  font-size: 12px;
+}
+.drop-stamp {
+  display: block;
+  margin-top: 8px;
+  color: #175cd3;
+  font-size: 13px;
+  font-weight: 600;
+}
 .remark-tabs { margin-top: 4px; }
 .remark-tabs em { margin-left: 6px; font-style: normal; color: #98a2b3; }
 .kpi .value.warn { color: #b54708; }
@@ -1451,18 +1527,23 @@ bindLoad(load);
 .private-entries { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px dashed #e4e7ec; }
 .entry-row { padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #eef2f6; }
 .entry-row.adjust_plus { border-color: #abefc6; background: #f6fef9; }
-.entry-row.adjust_minus { border-color: #fecdca; background: #fff8f7; }
+.entry-row.adjust_minus,
+.entry-row.out_alloc,
+.entry-row.withdraw_available { border-color: #fecdca; background: #fff8f7; }
 .entry-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .entry-kind {
   display: inline-flex; padding: 1px 8px; border-radius: 999px;
   background: #f2f4f7; color: #475467; font-size: 11px; font-style: normal; font-weight: 700;
 }
 .entry-kind.adjust_plus { background: #dcfae6; color: #067647; }
-.entry-kind.adjust_minus { background: #fee4e2; color: #b42318; }
+.entry-kind.adjust_minus,
+.entry-kind.out_alloc,
+.entry-kind.withdraw_available { background: #fee4e2; color: #b42318; }
 .entry-amt { font-weight: 700; font-variant-numeric: tabular-nums; }
 .entry-amt.in { color: #067647; }
 .entry-amt.out { color: #b42318; }
-.entry-note { display: block; margin-top: 4px; color: #344054; font-size: 12px; line-height: 1.45; }
+.entry-note, .entry-detail { display: block; margin-top: 4px; color: #344054; font-size: 12px; line-height: 1.45; }
+.entry-detail { font-weight: 600; }
 .entry-row small { display: block; margin-top: 2px; color: #98a2b3; font-size: 12px; line-height: 1.4; }
 .adjust-drawer header.plus { border-bottom-color: #abefc6; }
 .adjust-drawer header.minus { border-bottom-color: #fecdca; }

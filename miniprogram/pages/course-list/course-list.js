@@ -36,7 +36,8 @@ Page({
     if (this.data.keyword) params.keyword = this.data.keyword;
     try {
       const result = await courseService.getCourseList(params);
-      const courseList = refresh ? result.list : this.data.courseList.concat(result.list);
+      const incoming = (result.list || []).filter((item) => item && !item.teacherId && item.openGrab !== false);
+      const courseList = refresh ? incoming : this.data.courseList.concat(incoming);
       this.setData({
         courseList,
         page: result.pagination.page + 1,

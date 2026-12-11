@@ -1,4 +1,4 @@
 {
-  "navigationBarTitleText": "课程学习",
-  "usingComponents": {}
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "课程学习"
 }

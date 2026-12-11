@@ -1,9 +1,9 @@
 <template>
   <div class="login-page">
     <div class="card login-card">
-      <div class="logo">半</div>
-      <h1>半堂课</h1>
-      <p class="muted">登录课程平台管理后台</p>
+      <div class="logo">对</div>
+      <h1>对校课程平台</h1>
+      <p class="muted">登录管理后台</p>
       <form class="login-form" @submit.prevent="submit">
         <input v-model="username" placeholder="账号" autocomplete="username" />
         <div class="password-field">

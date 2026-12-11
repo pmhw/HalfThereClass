@@ -1,3 +1,4 @@
+<nav-bar title="账号已冻结"></nav-bar>
 <view class="page">
   <view class="card">
     <view class="mark">锁</view>

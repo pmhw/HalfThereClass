@@ -1,4 +1,5 @@
 {
+  "navigationStyle": "custom",
   "navigationBarTitleText": "编辑资料",
-  "usingComponents": {}
+  "backgroundColor": "#f7f8fa"
 }

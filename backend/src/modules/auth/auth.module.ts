@@ -12,10 +12,13 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     UserModule,
     SmsModule,
     PassportModule,
-    JwtModule.register({
+    // registerAsync：在 Nest 创建时再读密钥，确保 main 里 ensureJwtSecret() 已生效
+    JwtModule.registerAsync({
       global: true,
-      secret: process.env.JWT_SECRET,
-      signOptions: { expiresIn: process.env.JWT_EXPIRES_IN || '30d' },
+      useFactory: () => ({
+        secret: process.env.JWT_SECRET,
+        signOptions: { expiresIn: (process.env.JWT_EXPIRES_IN || '30d') as any },
+      }),
     }),
   ],
   controllers: [AuthController],

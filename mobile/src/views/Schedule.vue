@@ -2,7 +2,13 @@
   <div class="wrap">
     <LoginPanel v-if="!loggedIn" slogan="登录后查看课表" @success="onAuthed" />
     <div v-else class="page-tab">
-      <div class="nav"><span class="nav-title">课表</span></div>
+      <div class="nav">
+        <span class="nav-title">课表</span>
+        <div class="seg">
+          <button type="button" class="seg-item on">日历</button>
+          <button type="button" class="seg-item" @click="router.push('/teaching')">授课</button>
+        </div>
+      </div>
 
       <div class="cal-head">
         <button type="button" class="arrow" @click="shift(-1)">‹</button>
@@ -29,7 +35,8 @@
         <article v-for="item in visible" :key="item.id" class="session card" @click="open(item.courseId || item.id)">
           <div class="time">{{ item.startTime }}<span v-if="item.endTime"> - {{ item.endTime }}</span></div>
           <div class="name">{{ item.title }}</div>
-          <div class="sub">{{ item.school || '学校待定' }}<template v-if="item.classroom"> · {{ item.classroom }}</template></div>
+          <div class="sub">{{ item.place }}</div>
+          <div v-if="item.room" class="sub">{{ item.room }}</div>
           <div v-if="item.hours" class="hours">{{ item.hours }}</div>
           <span v-if="item.label" class="badge">{{ item.label }}</span>
         </article>
@@ -100,12 +107,12 @@ function expandWeekly(courses, y, m) {
           id: `${item.id}-${key}`,
           courseId: item.id,
           date: key,
-          startTime: item.startTime,
-          endTime: item.endTime,
-          title: item.title,
-          school: item.school,
-          classroom: item.classroom,
-          gradeLabel: item.gradeLabel,
+          startTime: item.startTime || '',
+          endTime: item.endTime || '',
+          title: item.title || '',
+          school: item.school || '',
+          classroom: item.classroom || '',
+          gradeLabel: item.gradeLabel || '',
           isMine: item.isMine,
           label: '每周',
           status: 'scheduled',
@@ -172,10 +179,21 @@ function paint() {
     : '';
   visible.value = sessions.value
     .filter((item) => item.date === selected.value)
-    .map((item) => ({
-      ...item,
-      hours: hoursOf(item.startTime, item.endTime),
-    }));
+    .map((item) => {
+      const school = item.school || '';
+      const gradeLabel = item.gradeLabel || '';
+      const classroom = item.classroom || '';
+      const place = [school, gradeLabel].filter(Boolean).join(' · ');
+      return {
+        ...item,
+        school,
+        gradeLabel,
+        classroom,
+        place: place || '学校待定',
+        room: classroom,
+        hours: hoursOf(item.startTime, item.endTime),
+      };
+    });
 }
 
 function cellClass(cell) {
@@ -218,8 +236,32 @@ function open(id) {
 
 <style scoped>
 .wrap { min-height: 100vh; background: var(--bg-color); }
-.nav { padding: calc(24 * var(--r)) calc(28 * var(--r)) 0; }
+.nav {
+  padding: calc(24 * var(--r)) calc(28 * var(--r)) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(16 * var(--r));
+}
 .nav-title { font-size: calc(40 * var(--r)); font-weight: 700; }
+.seg {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.04);
+}
+.seg-item {
+  min-width: calc(96 * var(--r));
+  height: calc(52 * var(--r));
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #667085;
+  font-size: calc(24 * var(--r));
+  font-weight: 600;
+}
+.seg-item.on { background: #2563eb; color: #fff; }
 .cal-head {
   display: flex;
   align-items: center;

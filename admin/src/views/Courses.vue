@@ -58,9 +58,12 @@
         <Icon name="chevron" />
       </label>
       <label class="field pick">
-        <select v-model="semesterScope">
+        <select v-model="semesterFilter" @change="onSemesterFilterChange">
           <option value="current">当前学期</option>
-          <option value="history">历史学期</option>
+          <option v-for="item in semesters" :key="item.id" :value="`id:${item.id}`">
+            {{ semesterOptionLabel(item) }}
+          </option>
+          <option value="history">历史学期（汇总）</option>
           <option value="all">全部课程</option>
         </select>
         <Icon name="chevron" />
@@ -76,7 +79,8 @@
       <button class="btn" type="button" @click="openBatchGrade">批量设置年级</button>
       <button class="btn" type="button" @click="openBatchCategory">批量设置分类</button>
       <button class="btn" type="button" @click="openBatchStatus">批量设置状态</button>
-      <button class="btn" type="button" @click="doBatchCopy">批量复制</button>
+      <button class="btn" type="button" @click="doBatchCopy">批量复制副本</button>
+      <button class="btn primary" type="button" @click="openCopySemester">复制到学期</button>
       <button class="btn" type="button" @click="selected = []">取消选择</button>
     </div>
     <article class="card">
@@ -655,9 +659,9 @@
     >
       <form class="form" @submit.prevent="saveContinue">
         <p class="muted">
-          「{{ continueForm.title }}」会切到新学期展示；上学期课次保留可在历史里查看。
+          「{{ continueForm.title }}」会挂到目标学期；上学期课次仍按学期保留可查。
+          默认<strong>不绑老师、下架不进大厅</strong>，课表需在学期排课里重新配置。
           <template v-if="continueForm.organizationId">本课已分配机构，清空老师后仍不可抢课，需后台安排。</template>
-          <template v-else>可清空老师重新抢课，或直接指定新老师。</template>
         </p>
         <label>目标学期
           <select v-model="continueForm.semesterId" required>
@@ -669,7 +673,7 @@
         </label>
         <label class="check-line">
           <input v-model="continueForm.clearTeacher" type="checkbox" />
-          <span>{{ continueForm.organizationId ? '清空老师（机构承接，不可抢课）' : '清空老师，重新开放抢课' }}</span>
+          <span>{{ continueForm.organizationId ? '清空老师（机构承接，不可抢课）' : '清空老师（默认）' }}</span>
         </label>
         <label v-if="!continueForm.clearTeacher">指定老师
           <select v-model="continueForm.teacherId">
@@ -677,11 +681,40 @@
             <option v-for="item in teachers" :key="item.id" :value="String(item.id)">{{ teacherLabel(item) }}</option>
           </select>
         </label>
+        <label class="check-line">
+          <input v-model="continueForm.publish" type="checkbox" />
+          <span>立即上架（不勾选则默认下架，不进课程大厅）</span>
+        </label>
         <label>开抢时间（可选）<input v-model="continueForm.grabAt" type="datetime-local" /></label>
         <p v-if="continueError" class="error">{{ continueError }}</p>
         <div class="form-actions">
           <button class="btn primary" type="submit" :disabled="continueSaving">{{ continueSaving ? '处理中' : '确认延续' }}</button>
           <button class="btn" type="button" @click="continueForm = null">取消</button>
+        </div>
+      </form>
+    </PageModal>
+    <PageModal
+      :open="!!copySemesterForm"
+      size="narrow"
+      title="复制到学期"
+      @close="copySemesterForm = null"
+    >
+      <form v-if="copySemesterForm" class="form" @submit.prevent="saveCopySemester">
+        <p class="muted">
+          将已选 {{ selected.length }} 门课挂到目标学期：不绑老师、默认下架，不复制课表（需重新排课）。上学期课次保留。
+        </p>
+        <label>目标学期
+          <select v-model="copySemesterForm.semesterId" required>
+            <option value="">请选择</option>
+            <option v-for="item in semesters.filter((row) => row.phase !== 'ended')" :key="item.id" :value="String(item.id)">
+              {{ item.label }} {{ item.name }}
+            </option>
+          </select>
+        </label>
+        <p v-if="copySemesterError" class="error">{{ copySemesterError }}</p>
+        <div class="form-actions">
+          <button class="btn primary" type="submit" :disabled="copySemesterSaving">{{ copySemesterSaving ? '处理中' : '确认复制' }}</button>
+          <button class="btn" type="button" @click="copySemesterForm = null">取消</button>
         </div>
       </form>
     </PageModal>
@@ -726,7 +759,9 @@ const isFree = ref('');
 const page = ref(1);
 const pageSize = ref(10);
 const categoryId = ref('');
+const semesterFilter = ref('current');
 const semesterScope = ref('current');
+const semesterId = ref('');
 const { loading, ready, error, run } = usePageLoad();
 let planPageActivated = false;
 const notice = ref('');
@@ -741,6 +776,9 @@ const timetablePicked = ref([]);
 const continueForm = ref(null);
 const continueError = ref('');
 const continueSaving = ref(false);
+const copySemesterForm = ref(null);
+const copySemesterError = ref('');
+const copySemesterSaving = ref(false);
 const semesters = ref([]);
 const form = ref(null);
 const pending = ref([]);
@@ -1050,16 +1088,35 @@ async function load() {
       isFree: isFree.value,
       categoryId: categoryId.value,
       semesterScope: semesterScope.value,
+      semesterId: semesterId.value || undefined,
     });
   });
 }
 function reload() { page.value = 1; load(); }
+function semesterOptionLabel(item) {
+  const season = item.season === 'spring' ? '春' : '秋';
+  const short = `${String(item.year).slice(-2)}${season}`;
+  return `${short} ${item.name || ''}${item.phase === 'active' ? ' · 进行中' : ''}`.trim();
+}
+function onSemesterFilterChange() {
+  const value = semesterFilter.value;
+  if (value === 'current' || value === 'history' || value === 'all') {
+    semesterScope.value = value;
+    semesterId.value = '';
+  } else if (String(value).startsWith('id:')) {
+    semesterScope.value = 'all';
+    semesterId.value = String(value).slice(3);
+  }
+  reload();
+}
 function resetFilters() {
   keyword.value = '';
   status.value = '';
   isFree.value = '';
   categoryId.value = '';
+  semesterFilter.value = 'current';
   semesterScope.value = 'current';
+  semesterId.value = '';
   reload();
 }
 function termLabel(item) {
@@ -1076,6 +1133,7 @@ function openContinue(item) {
     organizationId: item.organizationId || null,
     semesterId: openId ? String(openId) : '',
     clearTeacher: true,
+    publish: false,
     teacherId: '',
     grabAt: '',
   };
@@ -1091,18 +1149,46 @@ async function saveContinue() {
     await api.continueCourse(continueForm.value.id, {
       semesterId: Number(continueForm.value.semesterId),
       clearTeacher: !!continueForm.value.clearTeacher,
+      publish: !!continueForm.value.publish,
       teacherId: continueForm.value.clearTeacher
         ? null
         : (continueForm.value.teacherId ? Number(continueForm.value.teacherId) : undefined),
       grabAt: continueForm.value.grabAt || null,
     });
-    notice.value = `「${continueForm.value.title}」已延续到新学期`;
+    notice.value = continueForm.value.publish
+      ? `「${continueForm.value.title}」已延续并上架`
+      : `「${continueForm.value.title}」已延续到新学期（默认下架）`;
     continueForm.value = null;
     await load();
   } catch (err) {
     continueError.value = err.message;
   } finally {
     continueSaving.value = false;
+  }
+}
+function openCopySemester() {
+  if (!selected.value.length) return;
+  copySemesterError.value = '';
+  const openId = result.value.openSemesterId || (semesters.value.find((row) => row.phase === 'active')?.id);
+  copySemesterForm.value = { semesterId: openId ? String(openId) : '' };
+}
+async function saveCopySemester() {
+  if (!copySemesterForm.value?.semesterId) {
+    copySemesterError.value = '请选择目标学期';
+    return;
+  }
+  copySemesterSaving.value = true;
+  copySemesterError.value = '';
+  try {
+    const data = await api.copyCoursesToSemester(selected.value, Number(copySemesterForm.value.semesterId));
+    notice.value = `已复制 ${data.count} 门课到目标学期（不绑老师、默认下架）`;
+    copySemesterForm.value = null;
+    selected.value = [];
+    await load();
+  } catch (err) {
+    copySemesterError.value = err.message;
+  } finally {
+    copySemesterSaving.value = false;
   }
 }
 function changePage(next) { page.value = next; load(); }
@@ -1235,6 +1321,7 @@ async function persist(teacherFrom) {
     if (teacherFrom) notice.value = changeNotice(saved?.teacherChange);
     if (wasEdit) notifyFinanceChanged('course-fee');
     form.value = null;
+    if (!wasEdit) page.value = 1;
     await load();
     return true;
   } catch (err) {

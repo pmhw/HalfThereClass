@@ -1,0 +1,164 @@
+var EASE_BACK = 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease'
+var EASE_IN = 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease'
+var MIN_DX = 48
+
+function point(touch) {
+  if (!touch) return null
+  var x = touch.clientX
+  if (x === undefined) x = touch.pageX
+  var y = touch.clientY
+  if (y === undefined) y = touch.pageY
+  return { x: x, y: y }
+}
+
+function paneOf(event, ownerInstance) {
+  var pane = ownerInstance.selectComponent('.tab-swipe-pane')
+  if (pane) return pane
+  return event.instance || null
+}
+
+function indexOf(pane) {
+  var ds = pane.getDataset() || {}
+  var n = ds.index
+  if (n === undefined || n === '') n = ds.tabindex
+  var v = parseInt(n, 10)
+  if (v !== v) return 0
+  return v
+}
+
+function widthOf(pane) {
+  var ds = pane.getDataset() || {}
+  var w = parseInt(ds.width, 10)
+  if (w) return w
+  return 375
+}
+
+function styleOf(pane, x, opacity, transition) {
+  var value = 'translate3d(' + x + 'px,0,0)'
+  pane.setStyle({
+    transform: value,
+    '-webkit-transform': value,
+    opacity: opacity === undefined ? 1 : opacity,
+    transition: transition || 'none',
+    '-webkit-transition': transition || 'none',
+    'will-change': 'transform, opacity'
+  })
+}
+
+function clearStyle(pane) {
+  pane.setStyle({
+    transform: 'none',
+    '-webkit-transform': 'none',
+    opacity: 1,
+    transition: 'none',
+    '-webkit-transition': 'none',
+    'will-change': 'auto'
+  })
+}
+
+function touchstart(event, ownerInstance) {
+  var p = point(event.touches && event.touches[0])
+  if (!p) return
+  var st = ownerInstance.getState()
+  st.x = p.x
+  st.y = p.y
+  st.dx = 0
+  st.dy = 0
+  st.t = Date.now()
+  st.locked = ''
+  st.busy = false
+}
+
+function touchmove(event, ownerInstance) {
+  var st = ownerInstance.getState()
+  if (!st || st.locked === 'v' || st.busy) return
+  var p = point(event.touches && event.touches[0])
+  if (!p) return
+  var dx = p.x - st.x
+  var dy = p.y - st.y
+  st.dx = dx
+  st.dy = dy
+  if (!st.locked) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return
+    st.locked = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v'
+  }
+  if (st.locked !== 'h') return
+  var pane = paneOf(event, ownerInstance)
+  if (!pane) return false
+  var index = indexOf(pane)
+  var next = index + (dx < 0 ? 1 : -1)
+  var x = dx
+  if (next < 0 || next > 4) x = Math.round(dx * 0.22)
+  // 跟手时略微降透明度，但仍盖住底色，避免露白
+  var fade = 1 - Math.min(0.12, Math.abs(x) / Math.max(widthOf(pane), 1) * 0.2)
+  styleOf(pane, x, fade, 'none')
+  return false
+}
+
+function finish(event, ownerInstance) {
+  var st = ownerInstance.getState()
+  if (!st || st.locked !== 'h' || st.busy) return
+  var p = point(event.changedTouches && event.changedTouches[0])
+  var dx = p ? p.x - st.x : st.dx
+  var dy = p ? p.y - st.y : st.dy
+  var dt = Date.now() - (st.t || Date.now())
+  st.locked = ''
+  var pane = paneOf(event, ownerInstance)
+  if (!pane) return
+  var index = indexOf(pane)
+  var dir = dx < 0 ? 1 : -1
+  var next = index + dir
+  var speed = Math.abs(dx) / Math.max(dt, 1)
+  var commit = next >= 0 && next <= 4 && Math.abs(dx) > Math.abs(dy) && (Math.abs(dx) >= MIN_DX || (Math.abs(dx) >= 28 && speed > 0.45))
+  if (!commit) {
+    styleOf(pane, 0, 1, EASE_BACK)
+    pane.setTimeout(function () {
+      clearStyle(pane)
+    }, 220)
+    ownerInstance.callMethod('onSwipeReset')
+    return
+  }
+  st.busy = true
+  // 不整页滑出：立刻切页，由新页短距滑入，避免中间白屏
+  clearStyle(pane)
+  ownerInstance.callMethod('onSwipeCommit', { dir: dir })
+}
+
+function targetOf(ownerInstance, instance) {
+  if (instance && instance.hasClass && instance.hasClass('tab-swipe-pane')) return instance
+  var pane = ownerInstance.selectComponent('.tab-swipe-pane')
+  return pane || instance || null
+}
+
+function propObserver(newValue, oldValue, ownerInstance, instance) {
+  if (!newValue || !newValue.cmd) return
+  instance = targetOf(ownerInstance, instance)
+  if (!instance) return
+  var cmd = newValue.cmd
+  if (cmd === 'clear') {
+    clearStyle(instance)
+    return
+  }
+  if (cmd === 'enter') {
+    var w = widthOf(instance)
+    // 只从约 22% 屏宽滑入，页面始终盖住背景
+    var fromX = newValue.dir > 0 ? Math.round(w * 0.22) : -Math.round(w * 0.22)
+    styleOf(instance, fromX, 0.92, 'none')
+    instance.requestAnimationFrame(function () {
+      instance.requestAnimationFrame(function () {
+        styleOf(instance, 0, 1, EASE_IN)
+        instance.setTimeout(function () {
+          clearStyle(instance)
+        }, 300)
+      })
+    })
+  }
+}
+
+module.exports = {
+  touchstart: touchstart,
+  touchmove: touchmove,
+  touchend: finish,
+  touchcancel: finish,
+  propObserver: propObserver
+}

@@ -24,6 +24,11 @@ export function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
 }
 
+/** 课次开始时间，同一天多节课靠它区分。空字符串表示旧数据还没归到具体一节 */
+export function sessionSlot(startTime?: string | null) {
+  return String(startTime || '').trim().slice(0, 5);
+}
+
 /**
  * 承接机构课程拆分：
  *   平台利润 = 校方价格 − 课时费

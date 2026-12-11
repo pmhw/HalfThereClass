@@ -1,9 +1,7 @@
-<view style="padding-top: {{padTop}}px;">
+<view>
+  <nav-bar title="授课" bg="#f4f7fb"></nav-bar>
   <login-panel wx:if="{{!loggedIn}}" slogan="登录后查看授课和课时费" bind:success="onAuthed" />
   <view class="page" wx:else>
-    <view class="nav" style="height: {{titleH}}px; padding-right: {{side}}px;">
-      <text class="nav-title">授课</text>
-    </view>
     <view class="subrow">
       <text class="sub">今日授课安排</text>
       <picker mode="date" value="{{date}}" bindchange="onDate">

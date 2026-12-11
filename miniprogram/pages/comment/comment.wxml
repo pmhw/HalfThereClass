@@ -1,3 +1,4 @@
+<nav-bar title="发表评价"></nav-bar>
 <view class="page">
   <!-- 评分 -->
   <view class="rating-section card">

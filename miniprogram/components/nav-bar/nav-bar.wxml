@@ -1,0 +1,26 @@
+<view class="nav-wrap" style="background: {{bg}};">
+  <view style="height: {{padTop}}px;"></view>
+  <view class="nav" style="height: {{titleH}}px; padding-right: {{side}}px;">
+    <view class="actions">
+      <view
+        class="btn back"
+        hover-class="btn-press"
+        hover-stay-time="80"
+        bindtap="onBack"
+      ></view>
+      <view class="split"></view>
+      <view
+        class="btn home"
+        hover-class="btn-press"
+        hover-stay-time="80"
+        bindtap="onHome"
+      >
+        <image class="home-ico" src="/images/ui/ico-nav-home.png" mode="aspectFit"></image>
+      </view>
+    </view>
+    <text class="title">{{title}}</text>
+    <view class="right">
+      <slot name="right"></slot>
+    </view>
+  </view>
+</view>

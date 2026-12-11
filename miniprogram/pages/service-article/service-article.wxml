@@ -1,0 +1,19 @@
+<nav-bar title="{{navTitle}}"></nav-bar>
+
+<view class="page" wx:if="{{ready}}">
+  <view class="hero" wx:if="{{cover}}">
+    <image class="cover" src="{{cover}}" mode="aspectFill"></image>
+  </view>
+  <view class="panel">
+    <view class="group" wx:if="{{groupName}}">{{groupName}}</view>
+    <view class="title">{{title}}</view>
+    <view class="sub" wx:if="{{subtitle}}">{{subtitle}}</view>
+    <rich-text class="body" nodes="{{html}}"></rich-text>
+  </view>
+</view>
+<view class="empty" wx:elif="{{!loading}}">
+  <text>{{error || '内容不存在'}}</text>
+</view>
+<view class="empty" wx:else>
+  <text>加载中…</text>
+</view>

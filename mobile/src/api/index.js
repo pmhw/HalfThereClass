@@ -10,6 +10,8 @@ export const smsLogin = (data) =>
     nickname: data.nickname,
     avatar: data.avatar,
   });
+export const sendBindPhoneCode = (phone) => post('/auth/bind-phone/code', { phone });
+export const bindPhone = (phone, code) => post('/auth/bind-phone', { phone, code });
 
 export const getProfile = () => get('/user/profile');
 export const updateProfile = (data) => put('/user/profile', data);
@@ -25,6 +27,10 @@ export const confirmContractPreview = () => post('/user/contract/confirm-preview
 export const requestContractManualReview = (reason) => post('/user/contract/manual-review', { reason });
 export const signContract = (file) => upload('/user/contract', file);
 export const exportContract = (id) => get('/user/contract/export', id ? { id } : {});
+export const exportContractPdfUrl = (id) => {
+  const q = id ? `?id=${encodeURIComponent(id)}` : '';
+  return `/user/contract/export-file${q}`;
+};
 export const listMyContracts = () => get('/user/contracts');
 
 
@@ -41,10 +47,16 @@ export const adjustSchedule = (data) => post('/schedule/adjust', data);
 export const getCheckIn = (id) => get(`/courses/${id}/checkin`);
 export const checkIn = (id) => post(`/courses/${id}/checkin`);
 export const getCategories = () => get('/categories');
+export const getServiceNav = () => get('/services/nav');
+export const getServiceItem = (id) => get(`/services/items/${id}`);
+export const getEventMoments = (params) => get('/events/moments', params);
+export const getEventContests = (params) => get('/events/contests', params);
+export const getEventContest = (slug) => get(`/events/contests/${encodeURIComponent(slug)}`);
 
 export const getTeacherCourses = () => get('/teacher/courses');
 export const getTeacherSummary = () => get('/teacher/summary');
 export const getTeacherIncomes = () => get('/teacher/incomes');
+export const getTeacherTeachingStats = () => get('/teacher/teaching-stats');
 export const getReimbursements = () => get('/teacher/reimbursements');
 export const createReimbursement = (data) => post('/teacher/reimbursements', data);
 export const cancelReimbursement = (id) => del(`/teacher/reimbursements/${id}`);

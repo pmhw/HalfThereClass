@@ -8,11 +8,23 @@ function escapeHtml(value: string) {
 }
 
 function inline(value: string) {
-  return escapeHtml(value)
+  const slots: string[] = [];
+  const parked = String(value).replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)/g, (_, alt, src) => {
+    const i = slots.length;
+    slots.push(
+      `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" style="max-width:100%;height:auto;display:block;margin:12px 0;border-radius:8px;" />`,
+    );
+    return `\u0000IMG${i}\u0000`;
+  });
+  let html = escapeHtml(parked)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  slots.forEach((tag, i) => {
+    html = html.replace(`\u0000IMG${i}\u0000`, tag);
+  });
+  return html;
 }
 
 export function renderMarkdown(source: string) {

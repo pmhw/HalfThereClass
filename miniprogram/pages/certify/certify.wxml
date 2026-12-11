@@ -1,9 +1,5 @@
 <view class="page">
-  <view style="height: {{padTop}}px;"></view>
-  <view class="nav" style="height: {{titleH}}px; padding-right: {{side}}px;">
-    <view class="back" bindtap="back"></view>
-    <text class="nav-title">教师认证</text>
-  </view>
+  <nav-bar title="教师认证" bg="#f4f7fb"></nav-bar>
   <view class="steps">
     <view class="step {{step >= 1 ? 'on' : ''}}">
       <view class="n">1</view>

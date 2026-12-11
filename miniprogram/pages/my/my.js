@@ -4,6 +4,8 @@ const store = require('../../store/index.js');
 const { get } = require('../../utils/request.js');
 const config = require('../../config/index.js');
 const util = require('../../utils/util.js');
+const tabSwipe = require('../../utils/tab-swipe.js');
+const { isDevMode, devKey } = require('../../utils/dev-mode.js');
 
 Page({
   data: {
@@ -11,19 +13,35 @@ Page({
     userInfo: null,
     cert: null,
     avatarText: '师',
+    roleLabel: '学生',
+    phoneMasked: '',
+    needSignContract: false,
+    hasContract: false,
     summary: { total: 0, month: 0, ratingText: '—' },
     padTop: 48,
     titleH: 32,
     side: 96,
     showBind: false,
+    bindEditing: false,
+    boundPhone: '',
+    bindSame: false,
     bindPhone: '',
     bindCode: '',
     sending: false,
     binding: false,
     cooldown: 0,
+    devMode: false,
+    devImpersonating: false,
+    devOpen: false,
+    devKeyword: '',
+    devList: [],
+    devLoading: false,
+    swipeX: 0,
+    swipeStyle: '',
   },
 
   onLoad() {
+    tabSwipe.attach(this, 4);
     const sys = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const menu = wx.getMenuButtonBoundingClientRect();
     this.setData({
@@ -37,16 +55,129 @@ Page({
     this.clearDataTimer();
   },
 
+  roleOf(user) {
+    const role = (user && user.role) || 'user';
+    if (role === 'teacher' || role === 'admin') return '教师';
+    return '学生';
+  },
+
+  maskPhone(phone) {
+    const p = String(phone || '');
+    if (p.length < 7) return p;
+    return `${p.slice(0, 3)}****${p.slice(-4)}`;
+  },
+
+  applyUser(userInfo) {
+    const next = userInfo || null;
+    const certName = (this.data.cert && this.data.cert.realName) || (next && next.certRealName) || '';
+    const name = certName || (next && next.nickname) || '师';
+    this.setData({
+      userInfo: next,
+      avatarText: name.slice(0, 1),
+      roleLabel: this.roleOf(next),
+      phoneMasked: this.maskPhone(next && next.phone),
+    });
+  },
+
+  onSwipeCommit(payload) {
+    tabSwipe.commit(this, payload);
+  },
+
+  onSwipeReset() {
+    tabSwipe.reset(this);
+  },
+
   onShow() {
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setSelected(3);
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setSelected(4);
     const isLogin = util.checkLogin();
     const userInfo = wx.getStorageSync('userInfo') || null;
     if (userInfo && userInfo.avatar && !/^https?:/.test(userInfo.avatar)) {
       userInfo.avatar = `${config.origin}${userInfo.avatar}`;
     }
-    const name = (userInfo && userInfo.nickname) || '师';
-    this.setData({ isLogin, userInfo, avatarText: name.slice(0, 1) });
-    if (isLogin) this.load();
+    this.setData({
+      isLogin,
+      devMode: isDevMode(),
+      devImpersonating: !!wx.getStorageSync('devOriginToken'),
+    });
+    this.applyUser(userInfo);
+    tabSwipe.afterEnter(this, () => {
+      if (isLogin) this.load();
+    });
+  },
+
+  openDevSwitch() {
+    if (!isDevMode()) return;
+    this.setData({ devOpen: true, devKeyword: '', devList: [] });
+    this.searchDevTeachers();
+  },
+
+  closeDevSwitch() {
+    this.setData({ devOpen: false });
+  },
+
+  onDevKeyword(e) {
+    this.setData({ devKeyword: e.detail.value || '' });
+  },
+
+  async searchDevTeachers() {
+    if (!isDevMode()) return;
+    const key = devKey();
+    if (!key) {
+      wx.showToast({ title: '缺少开发密钥', icon: 'none' });
+      return;
+    }
+    this.setData({ devLoading: true });
+    try {
+      const list = await authService.devTeachers(key, this.data.devKeyword);
+      this.setData({ devList: list || [], devLoading: false });
+    } catch (err) {
+      this.setData({ devLoading: false, devList: [] });
+      wx.showToast({ title: (err && err.message) || '服务端未开启开发切换', icon: 'none' });
+    }
+  },
+
+  async switchDevTeacher(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const name = e.currentTarget.dataset.name || '老师';
+    const key = devKey();
+    if (!id || !key) return;
+    wx.showLoading({ title: '切换中', mask: true });
+    try {
+      const result = await authService.devSwitch(key, id);
+      if (!wx.getStorageSync('devOriginToken')) {
+        wx.setStorageSync('devOriginToken', wx.getStorageSync('token') || '');
+        wx.setStorageSync('devOriginUser', wx.getStorageSync('userInfo') || null);
+      }
+      store.commit('SET_TOKEN', result.token);
+      store.commit('SET_USER_INFO', result.user);
+      wx.hideLoading();
+      this.setData({ devOpen: false, devImpersonating: true });
+      wx.showToast({ title: `已切换为${name}`, icon: 'none' });
+      this.onShow();
+    } catch (err) {
+      wx.hideLoading();
+      wx.showToast({ title: (err && err.message) || '切换失败', icon: 'none' });
+    }
+  },
+
+  noop() {},
+
+  restoreDevAccount() {
+    const token = wx.getStorageSync('devOriginToken') || '';
+    const user = wx.getStorageSync('devOriginUser') || null;
+    wx.removeStorageSync('devOriginToken');
+    wx.removeStorageSync('devOriginUser');
+    if (!token) {
+      store.commit('CLEAR_USER');
+      this.setData({ devImpersonating: false, isLogin: false });
+      wx.showToast({ title: '已退出模拟，请重新登录', icon: 'none' });
+      return;
+    }
+    store.commit('SET_TOKEN', token);
+    store.commit('SET_USER_INFO', user);
+    this.setData({ devImpersonating: false, devOpen: false });
+    wx.showToast({ title: '已回到原账号', icon: 'none' });
+    this.onShow();
   },
 
   async load() {
@@ -63,10 +194,19 @@ Page({
           avatar: authService.assetUrl(profile.avatar || (wx.getStorageSync('userInfo') || {}).avatar),
         };
         store.commit('SET_USER_INFO', next);
-        this.setData({ userInfo: next, avatarText: (next.nickname || '师').slice(0, 1) });
+        this.applyUser(next);
       }
+      const needSignContract = !!(cert && cert.status === 'approved' && (cert.contractDue || cert.contractPending || !cert.contractSigned));
+      const hasContract = !!(cert && (cert.contractSigned || (cert.history && cert.history.length)));
+      const shown = (cert && cert.realName)
+        || (profile && profile.certRealName)
+        || ((wx.getStorageSync('userInfo') || {}).nickname)
+        || '师';
       this.setData({
         cert,
+        avatarText: String(shown).slice(0, 1),
+        needSignContract,
+        hasContract,
         summary: {
           total: summary.total || 0,
           month: summary.month || 0,
@@ -80,14 +220,13 @@ Page({
 
   openBindPhone() {
     if (!util.requireLogin()) return;
-    const phone = (this.data.userInfo && this.data.userInfo.phone) || '';
-    if (phone) {
-      wx.showToast({ title: `已绑定 ${phone}`, icon: 'none' });
-      return;
-    }
+    const phone = String((this.data.userInfo && this.data.userInfo.phone) || '');
     this.setData({
       showBind: true,
-      bindPhone: '',
+      bindEditing: !!phone,
+      boundPhone: phone,
+      bindPhone: phone,
+      bindSame: !!phone,
       bindCode: '',
     });
   },
@@ -99,7 +238,9 @@ Page({
   noop() {},
 
   onBindPhoneInput(e) {
-    this.setData({ bindPhone: String(e.detail.value || '').replace(/\D/g, '').slice(0, 11) });
+    const bindPhone = String(e.detail.value || '').replace(/\D/g, '').slice(0, 11);
+    const bound = this.data.boundPhone || '';
+    this.setData({ bindPhone, bindSame: !!bound && bindPhone === bound });
   },
 
   onBindCodeInput(e) {
@@ -125,13 +266,17 @@ Page({
 
   async sendBindCode() {
     const phone = this.data.bindPhone;
+    if (this.data.bindSame) {
+      wx.showToast({ title: '与当前手机号相同', icon: 'none' });
+      return;
+    }
     if (!/^1[3-9]\d{9}$/.test(phone)) {
       wx.showToast({ title: '请输入正确手机号', icon: 'none' });
       return;
     }
     this.setData({ sending: true });
     try {
-      const res = await authService.sendSmsCode(phone);
+      const res = await authService.sendBindPhoneCode(phone);
       this.startCooldown((res && res.cooldown) || 60);
       wx.showToast({ title: '验证码已发送', icon: 'none' });
     } catch (err) {
@@ -143,6 +288,10 @@ Page({
 
   async submitBindPhone() {
     const { bindPhone: phone, bindCode: code } = this.data;
+    if (this.data.bindSame) {
+      wx.showToast({ title: '请先修改为新手机号', icon: 'none' });
+      return;
+    }
     if (!/^1[3-9]\d{9}$/.test(phone)) {
       wx.showToast({ title: '请输入正确手机号', icon: 'none' });
       return;
@@ -162,13 +311,10 @@ Page({
       };
       if (res.token) store.commit('SET_TOKEN', res.token);
       store.commit('SET_USER_INFO', next);
-      this.setData({
-        userInfo: next,
-        showBind: false,
-        bindCode: '',
-        avatarText: (next.nickname || '师').slice(0, 1),
-      });
-      wx.showToast({ title: '绑定成功', icon: 'success' });
+      this.applyUser(next);
+      const wasEdit = this.data.bindEditing;
+      this.setData({ showBind: false, bindCode: '', bindEditing: false });
+      wx.showToast({ title: wasEdit ? '修改成功' : '绑定成功', icon: 'success' });
       this.load();
     } catch (err) {
       wx.showToast({ title: (err && err.message) || '绑定失败', icon: 'none' });
@@ -185,8 +331,14 @@ Page({
     if (!util.requireLogin()) return;
     wx.navigateTo({ url: '/pages/contract/contract' });
   },
-  goSchedule() { wx.switchTab({ url: '/pages/schedule/schedule' }); },
-  goTeaching() { wx.switchTab({ url: '/pages/teaching/teaching' }); },
+  goSchedule() {
+    wx.setStorageSync('scheduleTab', 'cal');
+    wx.switchTab({ url: '/pages/schedule/schedule' });
+  },
+  goTeaching() {
+    wx.setStorageSync('scheduleTab', 'teach');
+    wx.switchTab({ url: '/pages/schedule/schedule' });
+  },
   goIncome() {
     if (!util.requireLogin()) return;
     wx.navigateTo({ url: '/pages/income/income' });

@@ -1,5 +1,7 @@
 const courseService = require('../../services/course.js');
 const util = require('../../utils/util.js');
+const tabSwipe = require('../../utils/tab-swipe.js');
+const { get } = require('../../utils/request.js');
 
 function greet() {
   const hour = new Date().getHours();
@@ -25,7 +27,7 @@ function remainText(startTime) {
 function decorate(list) {
   const weeks = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const tones = ['blue', 'purple', 'cyan'];
-  return (list || []).filter((item) => item.openGrab).map((item, index) => {
+  return (list || []).filter((item) => item && !item.teacherId && item.openGrab).map((item, index) => {
     const span = [item.startTime, item.endTime].filter(Boolean).join(' - ');
     const when = [weeks[item.weekday] || '', span].filter(Boolean).join(' ');
     return {
@@ -44,14 +46,18 @@ Page({
     today: null,
     remain: '',
     recommend: [],
+    events: [],
     loading: true,
     skel: [1, 2, 3],
     padTop: 48,
     titleH: 32,
     navH: 88,
+    swipeX: 0,
+    swipeStyle: '',
   },
 
   onLoad() {
+    tabSwipe.attach(this, 0);
     const sys = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const menu = wx.getMenuButtonBoundingClientRect();
     const padTop = menu.top || sys.statusBarHeight || 24;
@@ -59,21 +65,37 @@ Page({
     this.setData({ padTop, titleH, navH: padTop + titleH + 10 });
   },
 
+  onSwipeCommit(payload) {
+    tabSwipe.commit(this, payload);
+  },
+
+  onSwipeReset() {
+    tabSwipe.reset(this);
+  },
+
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setSelected(0);
     const user = wx.getStorageSync('userInfo') || {};
     this.setData({ greet: greet(), name: user.nickname || '老师' });
-    this.load();
+    tabSwipe.afterEnter(this, () => this.load());
   },
 
   async load() {
     try {
-      const today = await courseService.getToday().catch(() => null);
-      const recommend = await courseService.getRecommendCourses(12).catch(() => []);
+      const [today, recommend, eventData] = await Promise.all([
+        courseService.getToday().catch(() => null),
+        courseService.getRecommendCourses(12).catch(() => []),
+        get('/events/moments', { upcoming: 1, limit: 3 }, { silent: true }).catch(() => null),
+      ]);
+      const mine = ((today && today.courses) || []).filter((item) => item.isMine);
+      const next = mine[0] || null;
       this.setData({
-        today,
-        remain: today && today.next ? remainText(today.next.startTime) : '',
+        today: today
+          ? { ...today, courses: mine, next, total: mine.length }
+          : null,
+        remain: next ? remainText(next.startTime) : '',
         recommend: decorate(recommend),
+        events: (eventData && eventData.list) || [],
         loading: false,
       });
     } catch (err) {
@@ -102,8 +124,37 @@ Page({
   onBell() {
     wx.showToast({ title: '暂无新消息', icon: 'none' });
   },
-  goTeach() { wx.switchTab({ url: '/pages/teaching/teaching' }); },
-  goSchedule() { wx.switchTab({ url: '/pages/schedule/schedule' }); },
+
+  onShareAppMessage() {
+    return {
+      title: '诺维思 · 好的教育从每一堂课开始',
+      path: '/pages/index/index',
+    };
+  },
+
+  onShareTimeline() {
+    return {
+      title: '诺维思 · 好的教育从每一堂课开始',
+    };
+  },
+  goTeach() {
+    wx.setStorageSync('scheduleTab', 'teach');
+    wx.switchTab({ url: '/pages/schedule/schedule' });
+  },
+  goSchedule() {
+    wx.setStorageSync('scheduleTab', 'cal');
+    wx.switchTab({ url: '/pages/schedule/schedule' });
+  },
+  goServices() { wx.switchTab({ url: '/pages/services/services' }); },
+  goEvents() { wx.switchTab({ url: '/pages/events/events' }); },
+  openEvent(e) {
+    const slug = e.currentTarget.dataset.slug;
+    if (slug) {
+      wx.navigateTo({ url: `/pages/event-detail/event-detail?slug=${encodeURIComponent(slug)}` });
+      return;
+    }
+    this.goEvents();
+  },
   goMy() { wx.switchTab({ url: '/pages/my/my' }); },
   goCert() {
     if (!util.requireLogin()) return;

@@ -1,4 +1,4 @@
 {
-  "navigationBarTitleText": "上课签到",
-  "usingComponents": {}
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "上课签到"
 }

@@ -1,0 +1,57 @@
+{
+  "map": {
+    "overview": "统计",
+    "book": "课程",
+    "play": "视频",
+    "folder": "文件夹",
+    "receipt": "订单",
+    "message": "消息",
+    "users": "团队",
+    "chart": "统计",
+    "search": "搜索",
+    "bell": "提示",
+    "cal": "日历",
+    "list": "清单",
+    "chevron": "下一页",
+    "collapse": "菜单",
+    "help": "帮助",
+    "clock": "时间",
+    "layers": "组织",
+    "signal": "信号",
+    "image": "图片",
+    "building": "学校",
+    "pin": "地图",
+    "user": "账户修改",
+    "info": "提示",
+    "pencil": "编辑",
+    "gear": "设置",
+    "check": "打卡",
+    "plus": "新品",
+    "trash": "删除",
+    "type": "标书",
+    "bold": "标记",
+    "italic": "便签",
+    "quote": "信息",
+    "code": "网络",
+    "link": "分享",
+    "eye": "查看详情",
+    "x": "关闭",
+    "lock": "安全",
+    "unlock": "安全中心",
+    "refresh": "交换",
+    "copy": "文件"
+  },
+  "tab": {
+    "home": "生活",
+    "events": "奖项",
+    "cal": "日历",
+    "teach": "课程",
+    "my": "账户修改"
+  },
+  "missing": [
+    [
+      "eye",
+      "查看详情"
+    ]
+  ]
+}

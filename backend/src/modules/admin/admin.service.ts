@@ -1048,12 +1048,7 @@ export class AdminService implements OnModuleInit {
     if (isFree === '0') where.isFree = false;
     if (categoryId) where.categoryId = Number(categoryId);
 
-    const today = new Date();
-    const todayKey = `${today.getFullYear()}-${`${today.getMonth() + 1}`.padStart(2, '0')}-${`${today.getDate()}`.padStart(2, '0')}`;
-    const open = await this.prisma.semester.findFirst({
-      where: { status: 1, startDate: { lte: todayKey }, endDate: { gte: todayKey } },
-      orderBy: { id: 'desc' },
-    });
+    const open = await this.currentOpenSemester();
 
     const and: any[] = [];
     if (keyword) {
@@ -1066,12 +1061,20 @@ export class AdminService implements OnModuleInit {
       });
     }
     if (semesterId) {
-      and.push({ activeSemesterId: semesterId });
+      // 指定学期：当前挂在该学期，或该学期有课次/任课记录（历史可查）
+      and.push({
+        OR: [
+          { activeSemesterId: semesterId },
+          { sessions: { some: { semesterId } } },
+          { termTeachers: { some: { semesterId } } },
+        ],
+      });
     } else if (semesterScope === 'history') {
       and.push(open
         ? { AND: [{ activeSemesterId: { not: null } }, { activeSemesterId: { not: open.id } }] }
         : { activeSemesterId: { not: null } });
     } else if (semesterScope !== 'all') {
+      // 未挂学期的新建课也算当前学期，否则默认筛「当前学期」时看不见
       and.push(open
         ? { OR: [{ activeSemesterId: open.id }, { activeSemesterId: null }] }
         : { activeSemesterId: null });
@@ -1866,7 +1869,7 @@ export class AdminService implements OnModuleInit {
         cpSync(join(packageDir, 'www-mobile'), join(root, 'www-mobile'), { recursive: true });
       }
       mkdirSync(join(root, 'backend'), { recursive: true });
-      for (const name of ['dist', 'package.json', 'package-lock.json', '.env.example', 'nest-cli.json', 'tsconfig.json', 'VERSION']) {
+      for (const name of ['dist', 'assets', 'public', 'package.json', 'package-lock.json', '.env.example', 'nest-cli.json', 'tsconfig.json', 'VERSION', 'dev-impersonate.key']) {
         const from = join(packageDir, 'backend', name);
         const to = join(root, 'backend', name);
         if (!existsSync(from)) continue;
@@ -2181,8 +2184,14 @@ export class AdminService implements OnModuleInit {
     const teacherId = await this.normalizeTeacher(data.teacherId, null);
     const place = await this.schoolSnapshot(data);
     const ownerId = this.isSchool(actor) ? actor.id : await this.normalizeSchoolOwner(data.ownerId);
+    const open = await this.currentOpenSemester();
     const created = await this.prisma.course.create({
-      data: { ...this.courseData(data, teacherId, actor), ...place, ownerId },
+      data: {
+        ...this.courseData(data, teacherId, actor),
+        ...place,
+        ownerId,
+        ...(open ? { activeSemesterId: open.id } : {}),
+      },
     });
     if (teacherId) await this.ensureTeacherGrantLock(teacherId, created.id);
     return created;
@@ -2439,6 +2448,16 @@ export class AdminService implements OnModuleInit {
     }
     await this.prisma.category.deleteMany({ where: { id: { in: deleted } } });
     return { deleted, blocked };
+  }
+
+  /** 今天落在日期区间内的开放学期；没有则为 null */
+  private async currentOpenSemester() {
+    const today = new Date();
+    const todayKey = `${today.getFullYear()}-${`${today.getMonth() + 1}`.padStart(2, '0')}-${`${today.getDate()}`.padStart(2, '0')}`;
+    return this.prisma.semester.findFirst({
+      where: { status: 1, startDate: { lte: todayKey }, endDate: { gte: todayKey } },
+      orderBy: { id: 'desc' },
+    });
   }
 
   private normalizeIds(ids: any) {

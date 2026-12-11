@@ -42,4 +42,9 @@ export class CourseListDto {
   @IsOptional()
   @IsString()
   sortBy?: string;
+
+  @ApiPropertyOptional({ description: '仅可抢课程（未安排老师且非机构承接）' })
+  @IsOptional()
+  @IsString()
+  grabable?: string;
 }

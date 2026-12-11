@@ -31,6 +31,9 @@ import FinanceBank from './views/FinanceBank.vue';
 import FinanceSheet from './views/FinanceSheet.vue';
 import Reimbursements from './views/Reimbursements.vue';
 import Settings from './views/Settings.vue';
+import ServiceNav from './views/ServiceNav.vue';
+import EventMoments from './views/EventMoments.vue';
+import EventContests from './views/EventContests.vue';
 import Setup from './views/Setup.vue';
 import DocEdit from './views/DocEdit.vue';
 import { SETTINGS_PERMS, SETUP_PERMS, allow, canOpen, landingPath } from './access';
@@ -77,6 +80,9 @@ const router = createRouter({
         { path: 'admins', component: Admins, meta: { title: '管理员', crumb: '权限 / 管理员', perm: 'admin.account' } },
         { path: 'setup', component: Setup, meta: { title: '配置检查', crumb: '系统 / 配置检查', perm: SETUP_PERMS } },
         { path: 'settings', component: Settings, meta: { title: '系统设置', crumb: '系统 / 设置', perm: SETTINGS_PERMS } },
+        { path: 'service-nav', component: ServiceNav, meta: { title: '服务导航', crumb: '内容 / 服务导航', perm: 'admin.settings' } },
+        { path: 'event-moments', component: EventMoments, meta: { title: '赛事时刻', crumb: '内容 / 赛事时刻', perm: 'admin.settings' } },
+        { path: 'event-contests', component: EventContests, meta: { title: '赛事合集', crumb: '内容 / 赛事合集', perm: 'admin.settings' } },
         { path: 'settings/agreement', component: DocEdit, meta: { title: '用户协议', crumb: '系统 / 设置 / 用户协议', perm: 'admin.settings', kind: 'agreement' } },
         { path: 'settings/contract', component: DocEdit, meta: { title: '教师服务合同', crumb: '系统 / 设置 / 教师服务合同', perm: 'admin.settings', kind: 'contract' } },
       ],

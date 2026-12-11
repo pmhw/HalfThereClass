@@ -1,3 +1,4 @@
+<nav-bar title="搜索"></nav-bar>
 <view class="page">
   <!-- 搜索框 -->
   <view class="search-bar">

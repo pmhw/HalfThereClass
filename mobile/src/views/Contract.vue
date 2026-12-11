@@ -17,7 +17,7 @@
       <div class="badge amber">审核中</div>
       <h2>签名已提交</h2>
       <p class="sub">{{ paper.tip }}</p>
-      <button class="btn btn-primary btn-block" type="button" @click="exportPdf()">导出 PDF</button>
+      <button class="btn btn-primary btn-block" type="button" @click="exportPdf()">导出 PDF 并分享</button>
     </div>
 
     <div v-else-if="paper.signed" class="card done">
@@ -26,7 +26,7 @@
       <p class="sub">{{ paper.tip }}</p>
       <div class="doc"><div class="md" v-html="html"></div></div>
       <div v-if="signUrl" class="sign-box"><img :src="signUrl" alt="签名" /></div>
-      <button class="btn btn-primary btn-block" type="button" @click="exportPdf()">导出 PDF</button>
+      <button class="btn btn-primary btn-block" type="button" @click="exportPdf()">导出 PDF 并分享</button>
     </div>
 
     <div v-else-if="paper.status !== 'approved'" class="card wait">
@@ -206,7 +206,7 @@ import { useRoute, useRouter } from 'vue-router';
 import {
   advanceContractPreview,
   confirmContractPreview,
-  exportContract,
+  exportContractPdfUrl,
   getContract,
   requestContractManualReview,
   runContractOcr,
@@ -214,7 +214,7 @@ import {
   signContract,
 } from '../api';
 import { showToast } from '../api/request';
-import { assetUrl, getUser } from '../store';
+import { assetUrl, getToken, getUser } from '../store';
 import { goBack, requireLogin } from '../utils/helpers';
 import { renderMarkdown } from '../utils/markdown';
 
@@ -532,26 +532,40 @@ async function submit() {
 
 async function exportPdf(id) {
   try {
-    const data = await exportContract(id);
-    const html = data.html || '';
-    if (!html) {
-      showToast('合同内容为空');
-      return;
+    showToast('正在生成 PDF…');
+    const token = getToken();
+    const response = await fetch(`/api${exportContractPdfUrl(id)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      let message = '导出失败';
+      try {
+        const payload = await response.json();
+        message = payload.message || message;
+      } catch { /* ignore */ }
+      throw new Error(message);
     }
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const blob = await response.blob();
     const url = URL.createObjectURL(blob);
-    const win = window.open(url, '_blank');
-    if (!win) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = data.fileName || `教师服务合同-${data.id || 'export'}.html`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showToast('已下载合同文件，请打开后选择「打印 → 另存为 PDF」');
-    } else {
-      showToast('请在打开的页面中选择「打印 / 另存为 PDF」');
-    }
+    const fromHeader = (() => {
+      const raw = response.headers.get('content-disposition') || '';
+      const m = /filename\*=UTF-8''([^;]+)|filename=\"?([^\";]+)\"?/i.exec(raw);
+      const enc = m?.[1] || m?.[2] || '';
+      try { return decodeURIComponent(enc); } catch { return enc; }
+    })();
+    const who = String(form.value?.name || paper.value?.draft?.identity?.name || '教师')
+      .replace(/[\\/:*?"<>|\s]+/g, '')
+      .slice(0, 30) || '教师';
+    const fileName = fromHeader || `${who}-教师服务合同${id ? `-${id}` : ''}.pdf`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // 同时尝试新窗口直接预览，方便分享前查看
+    window.open(url, '_blank');
+    showToast('已生成 PDF，可转发分享');
     setTimeout(() => URL.revokeObjectURL(url), 120_000);
   } catch (err) {
     showToast(err.message || '导出失败');

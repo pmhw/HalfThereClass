@@ -1,3 +1,4 @@
+<nav-bar title="课程大厅"></nav-bar>
 <view class="page">
   <view class="search">
     <input placeholder="搜索课程 / 学校 / 年级" value="{{keyword}}" bindinput="onInput" bindconfirm="onSearch" confirm-type="search" />

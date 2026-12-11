@@ -1,17 +1,44 @@
+<nav-bar title="累计授课"></nav-bar>
 <view class="page">
-  <view class="sum card" wx:if="{{list.length}}">
-    <view class="label">已显示课时费</view>
-    <view class="amount" wx:if="{{total}}">¥{{total}}</view>
-    <view class="amount muted" wx:else>暂未开放</view>
-    <view class="hint">{{count}} 条记录 · 金额以后台结算为准</view>
-  </view>
-  <view wx:if="{{!list.length}}" class="empty">还没有收入记录</view>
-  <view class="card row" wx:for="{{list}}" wx:key="id">
-    <view class="main">
-      <view class="title">{{item.title}}</view>
-      <view class="meta">{{item.date}} · {{item.status === 'unconfigured' ? '未配置费用' : '待结算'}}</view>
+  <view class="sum card">
+    <view class="sum-row">
+      <view class="sum-block">
+        <text class="label">累计授课</text>
+        <text class="amount">{{totalSessions}}<text class="unit">节</text></text>
+      </view>
+      <view class="sum-block">
+        <text class="label">课时费</text>
+        <text class="amount money" wx:if="{{totalAmount}}">¥{{totalAmount}}</text>
+        <text class="amount muted" wx:else>暂未开放</text>
+      </view>
     </view>
-    <view class="fee" wx:if="{{item.showFee}}">¥{{item.teacherFee}}</view>
-    <view class="fee muted" wx:else>未开放</view>
+    <view class="hint">按学期汇总 · 金额以后台结算与机构设置为准</view>
+  </view>
+
+  <view class="empty" wx:if="{{!loading && !semesters.length}}">还没有授课记录</view>
+  <view class="empty" wx:elif="{{loading}}">加载中…</view>
+
+  <view class="sem card" wx:for="{{semesters}}" wx:key="id">
+    <view class="sem-head" data-id="{{item.id}}" bindtap="toggleSem" hover-class="press" hover-stay-time="80">
+      <view class="sem-main">
+        <text class="sem-name">{{item.name}}</text>
+        <text class="sem-meta">{{item.sessions}} 节 · {{item.openCount ? ('可展示 ' + item.openCount + ' 节') : '课时费未开放'}}</text>
+      </view>
+      <view class="sem-right">
+        <text class="sem-fee" wx:if="{{item.amountText}}">¥{{item.amountText}}</text>
+        <text class="sem-fee muted" wx:else>—</text>
+        <text class="chev {{item.open ? 'up' : ''}}">›</text>
+      </view>
+    </view>
+    <view class="sem-body" wx:if="{{item.open}}">
+      <view class="row" wx:for="{{item.items}}" wx:for-item="row" wx:key="id">
+        <view class="main">
+          <view class="title">{{row.title}}</view>
+          <view class="meta">{{row.date}}{{row.startTime ? ' ' + row.startTime : ''}}{{row.school ? ' · ' + row.school : ''}}</view>
+        </view>
+        <view class="fee" wx:if="{{row.showFee}}">¥{{row.teacherFee}}</view>
+        <view class="fee muted" wx:else>未开放</view>
+      </view>
+    </view>
   </view>
 </view>

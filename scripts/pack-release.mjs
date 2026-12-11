@@ -391,6 +391,23 @@ async function main() {
   copyFileSync(join(root, 'backend/package.json'), join(outDir, 'backend/package.json'));
   copyFileSync(join(root, 'backend/package-lock.json'), join(outDir, 'backend/package-lock.json'));
   copyFileSync(join(root, 'backend/.env.example'), join(outDir, 'backend/.env.example'));
+  const devKey = join(root, 'backend/dev-impersonate.key');
+  if (existsSync(devKey)) {
+    copyFileSync(devKey, join(outDir, 'backend/dev-impersonate.key'));
+    // 在线更新只会整包替换 backend/dist，密钥放进 dist 才能跟着这次更新生效
+    copyFileSync(devKey, join(outDir, 'backend/dist/dev-impersonate.key'));
+  }
+  const fontDir = join(root, 'backend/assets');
+  if (existsSync(fontDir)) {
+    cpSync(fontDir, join(outDir, 'backend/dist/assets'), { recursive: true });
+  }
+  if (existsSync(join(root, 'backend/public'))) {
+    cpSync(join(root, 'backend/public'), join(outDir, 'backend/public'), { recursive: true });
+  }
+  // 合同 PDF 中文字体（SimHei）
+  if (existsSync(join(root, 'backend/assets'))) {
+    cpSync(join(root, 'backend/assets'), join(outDir, 'backend/assets'), { recursive: true });
+  }
   copyFileSync(join(root, 'backend/tsconfig.json'), join(outDir, 'backend/tsconfig.json'));
   copyFileSync(join(root, 'backend/nest-cli.json'), join(outDir, 'backend/nest-cli.json'));
   writeFileSync(join(outDir, 'backend/VERSION'), `${version}\n`);

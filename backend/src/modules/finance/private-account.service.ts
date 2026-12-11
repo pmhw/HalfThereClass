@@ -13,11 +13,11 @@ const KIND_LABEL: Record<string, string> = {
   deposit_alloc: '流水归属划入',
   deposit_payout: '打款入账',
   adjust_plus: '增加项',
-  adjust_minus: '扣除项',
+  adjust_minus: '扣除划回可用',
   withdraw_available: '划出到可用余额',
   withdraw_alloc: '解除流水归属',
-  out_alloc: '支出从私户扣除',
-  out_alloc_undo: '解除支出私户扣除',
+  out_alloc: '支出划扣（从私户）',
+  out_alloc_undo: '解除支出划扣',
 };
 
 function yuan(cents: number) {

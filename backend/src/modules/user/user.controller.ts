@@ -21,7 +21,7 @@ export class UserController {
   @ApiBearerAuth()
   @ApiOperation({ summary: '获取用户信息' })
   async getProfile(@CurrentUser('userId') userId: number) {
-    return this.userService.selfView(await this.userService.findById(userId));
+    return this.userService.profileView(userId);
   }
 
   @Post('avatar')
@@ -44,7 +44,8 @@ export class UserController {
     @CurrentUser('userId') userId: number,
     @Body() updateUserDto: UpdateUserDto,
   ) {
-    return this.userService.selfView(await this.userService.update(userId, updateUserDto));
+    await this.userService.update(userId, updateUserDto);
+    return this.userService.profileView(userId);
   }
 
   @Get('stats')
@@ -142,16 +143,16 @@ export class UserController {
   @Get('contract/export-file')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: '下载合同文件（HTML，浏览器/小程序可打开后另存 PDF）' })
+  @ApiOperation({ summary: '下载合同 PDF（可直接打开并转发分享）' })
   async exportContractFile(
     @CurrentUser('userId') userId: number,
     @Query('id') id?: string,
   ) {
     const data = await this.userService.exportContractFile(userId, id ? Number(id) : undefined);
-    const buf = Buffer.from(data.html || '', 'utf8');
-    const fileName = data.fileName || `教师服务合同-${data.id}.html`;
+    const buf = data.pdf;
+    const fileName = data.fileName || `教师服务合同-${data.id}.pdf`;
     return new StreamableFile(buf, {
-      type: 'text/html; charset=utf-8',
+      type: 'application/pdf',
       disposition: `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
     });
   }

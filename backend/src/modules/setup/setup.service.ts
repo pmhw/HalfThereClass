@@ -5,6 +5,7 @@ import { CONTRACT_PARTY_A_KEY, DEFAULT_PARTY_A, parsePartyA } from '@/common/con
 import { AdminPermission, hasPermission } from '@/modules/admin/admin.permissions';
 import { SmsService } from '@/modules/sms/sms.service';
 import { FinanceService } from '@/modules/finance/finance.service';
+import { sessionSlot } from '@/modules/staff/fee';
 
 /** error：会导致金额算错 / 功能不可用；warn：建议尽快处理；info：提示，可按需忽略 */
 type Level = 'error' | 'warn' | 'info';
@@ -398,11 +399,11 @@ export class SetupService {
           course: { status: 1, sessionFee: { not: null } },
           OR: [{ status: 'completed' }, { status: 'scheduled', completionMode: 'auto' }],
         },
-        select: { courseId: true, date: true, course: { select: { title: true } } },
+        select: { courseId: true, date: true, startTime: true, course: { select: { title: true } } },
       }),
       this.prisma.profitRecord.findMany({
         where: { sessionDate: { gte: since } },
-        select: { courseId: true, sessionDate: true },
+        select: { courseId: true, sessionDate: true, startTime: true },
       }),
       this.prisma.sessionIncome.findMany({
         where: { status: 'unconfigured' },
@@ -417,8 +418,8 @@ export class SetupService {
       }),
     ]);
 
-    const synced = new Set(records.map((r) => `${r.courseId}|${r.sessionDate}`));
-    const missing = sessions.filter((s) => !synced.has(`${s.courseId}|${s.date}`));
+    const synced = new Set(records.map((r) => `${r.courseId}|${r.sessionDate}|${sessionSlot(r.startTime)}`));
+    const missing = sessions.filter((s) => !synced.has(`${s.courseId}|${s.date}|${sessionSlot(s.startTime)}`));
     const missingByCourse = new Map<string, number>();
     for (const s of missing) missingByCourse.set(s.course.title, (missingByCourse.get(s.course.title) || 0) + 1);
 

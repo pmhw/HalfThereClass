@@ -1,0 +1,165 @@
+<view class="page" wx:if="{{ready}}">
+  <nav-bar title="竞赛详情" bg="transparent"></nav-bar>
+
+  <view class="hero">
+    <view class="hero-glow"></view>
+    <view class="hero-copy">
+      <view class="hero-title">{{detail.title}}</view>
+      <view class="hero-en" wx:if="{{detail.titleEn}}">{{detail.titleEn}}</view>
+      <view class="hero-tag" wx:if="{{detail.tagline}}">{{detail.tagline}}</view>
+      <view class="hero-ended" wx:if="{{detail.ended}}">已结束</view>
+    </view>
+    <view class="hero-art" aria-hidden="true">
+      <view class="art-book"></view>
+      <view class="art-trophy">
+        <view class="cup"></view>
+        <view class="stem"></view>
+        <view class="base"></view>
+      </view>
+      <view class="art-compass"></view>
+      <view class="spark s1"></view>
+      <view class="spark s2"></view>
+    </view>
+  </view>
+
+  <view class="stats card">
+    <view class="stat">
+      <view class="stat-ico users"></view>
+      <text class="stat-label">适合年级</text>
+      <text class="stat-value">{{detail.grades || '—'}}</text>
+    </view>
+    <view class="stat">
+      <view class="stat-ico clock"></view>
+      <text class="stat-label">考试时长</text>
+      <text class="stat-value">{{detail.duration || '—'}}</text>
+    </view>
+    <view class="stat">
+      <view class="stat-ico doc"></view>
+      <text class="stat-label">题目数量</text>
+      <text class="stat-value">{{detail.questionCount || '—'}}</text>
+    </view>
+    <view class="stat">
+      <view class="stat-ico star"></view>
+      <text class="stat-label">题型</text>
+      <text class="stat-value">{{detail.questionType || '—'}}</text>
+    </view>
+  </view>
+
+  <scroll-view class="tabs" scroll-x enable-flex enhanced show-scrollbar="{{false}}">
+    <view
+      class="tab {{tab === item.id ? 'on' : ''}}"
+      wx:for="{{detail.tabs}}"
+      wx:key="id"
+      data-tab="{{item.id}}"
+      bindtap="onTab"
+    >{{item.label}}</view>
+  </scroll-view>
+
+  <view class="body" wx:if="{{tab === 'intro'}}">
+    <view class="sec" wx:if="{{detail.intro}}">
+      <view class="sec-head">
+        <view class="sec-ico blue"></view>
+        <text class="sec-title">赛事简介</text>
+      </view>
+      <view class="sec-text">{{detail.intro}}</view>
+    </view>
+
+    <view class="sec" wx:if="{{detail.audience}}">
+      <view class="sec-head">
+        <view class="sec-ico green"></view>
+        <text class="sec-title">参赛对象</text>
+      </view>
+      <view class="sec-text">{{detail.audience}}</view>
+    </view>
+
+    <view class="sec" wx:if="{{detail.examContent}}">
+      <view class="sec-head">
+        <view class="sec-ico orange"></view>
+        <text class="sec-title">考试内容</text>
+      </view>
+      <view class="sec-text">{{detail.examContent}}</view>
+    </view>
+
+    <view class="sec" wx:if="{{detail.milestones.length}}">
+      <view class="sec-head">
+        <view class="sec-ico purple"></view>
+        <text class="sec-title">重要时间节点</text>
+      </view>
+      <view class="timeline">
+        <view class="tl-item {{item.active ? 'on' : ''}}" wx:for="{{detail.milestones}}" wx:key="index">
+          <view class="tl-dot"></view>
+          <view class="tl-line" wx:if="{{index < detail.milestones.length - 1}}"></view>
+          <view class="tl-label">{{item.label}}</view>
+          <view class="tl-date">{{item.date}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="sec" wx:if="{{detail.awards.length}}">
+      <view class="sec-head">
+        <view class="sec-ico gold"></view>
+        <text class="sec-title">奖项设置</text>
+      </view>
+      <view class="award" wx:for="{{detail.awards}}" wx:key="index">
+        <view class="award-dot"></view>
+        <text class="award-name">{{item.name}}</text>
+        <text class="award-desc" wx:if="{{item.desc}}">：{{item.desc}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="body md-body" wx:elif="{{tab === 'schedule'}}">
+    <rich-text wx:if="{{detail.scheduleHtml}}" nodes="{{detail.scheduleHtml}}"></rich-text>
+    <view class="empty soft" wx:else>暂无考试安排</view>
+  </view>
+
+  <view class="body" wx:elif="{{tab === 'awards'}}">
+    <view class="sec" wx:if="{{detail.awards.length}}">
+      <view class="award cardish" wx:for="{{detail.awards}}" wx:key="index">
+        <view class="award-dot"></view>
+        <view>
+          <view class="award-name">{{item.name}}</view>
+          <view class="award-desc block" wx:if="{{item.desc}}">{{item.desc}}</view>
+        </view>
+      </view>
+    </view>
+    <view class="empty soft" wx:else>暂无奖项说明</view>
+  </view>
+
+  <view class="body md-body" wx:elif="{{tab === 'advice'}}">
+    <rich-text wx:if="{{detail.adviceHtml}}" nodes="{{detail.adviceHtml}}"></rich-text>
+    <view class="empty soft" wx:else>暂无备考建议</view>
+  </view>
+
+  <view class="body" wx:elif="{{tab === 'faq'}}">
+    <view class="faq" wx:for="{{detail.faq}}" wx:key="index">
+      <view class="faq-q">Q. {{item.q}}</view>
+      <view class="faq-a">{{item.a}}</view>
+    </view>
+    <view class="empty soft" wx:if="{{!detail.faq.length}}">暂无常见问题</view>
+  </view>
+
+  <view class="footer-space"></view>
+
+  <view class="footer">
+    <view class="fav {{fav ? 'on' : ''}}" bindtap="toggleFav">
+      <view class="fav-ico"></view>
+      <text>收藏</text>
+    </view>
+    <button
+      class="cta {{detail.ctaDisabled ? 'disabled' : ''}}"
+      disabled="{{detail.ctaDisabled}}"
+      bindtap="onRegister"
+    >{{detail.ctaLabel}}</button>
+  </view>
+</view>
+
+<view class="page state" wx:elif="{{loading}}">
+  <nav-bar title="竞赛详情"></nav-bar>
+  <view class="empty">加载中…</view>
+</view>
+
+<view class="page state" wx:else>
+  <nav-bar title="竞赛详情"></nav-bar>
+  <view class="empty">{{error || '竞赛不存在'}}</view>
+</view>

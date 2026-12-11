@@ -1,4 +1,5 @@
-<view class="page" style="padding-top: {{navH}}px;">
+<wxs module="swipe" src="../../utils/tab-swipe.wxs"></wxs>
+<view class="page tab-swipe-pane" style="padding-top: {{navH}}px;" prop="{{swipeCmd}}" change:prop="{{swipe.propObserver}}" data-index="0" data-width="{{winW}}" bindtouchstart="{{swipe.touchstart}}" bindtouchmove="{{swipe.touchmove}}" bindtouchend="{{swipe.touchend}}" bindtouchcancel="{{swipe.touchcancel}}">
   <view class="topbar" style="padding-top: {{padTop}}px;">
     <view class="topbar-inner" style="height: {{titleH}}px;">诺维思</view>
   </view>
@@ -6,17 +7,22 @@
   <view class="orb orb-b"></view>
 
   <view class="hello">
-    <view class="hello-main">
-      <view class="hello-title">{{greet}}，{{name}}</view>
-      <view class="hello-sub">今天的课、授课安排和可抢课程</view>
-    </view>
-    <view class="hello-side">
-      <view class="slogan">好的教育<text>从每一堂课开始</text></view>
-      <view class="bell" bindtap="onBell">
-        <view class="bell-body"></view>
-        <view class="bell-clapper"></view>
+    <view class="hello-top">
+      <view class="hello-main">
+        <view class="hello-title">{{greet}}，{{name}}</view>
+        <view class="hello-sub">今天的课、授课安排和可抢课程</view>
+      </view>
+      <view class="hello-actions">
+        <button class="share-btn" open-type="share" hover-class="share-btn-hover" aria-label="分享">
+          <image class="share-ico" src="/images/ui/ico-share.png" mode="aspectFit"></image>
+          <text>分享</text>
+        </button>
+        <view class="bell" bindtap="onBell">
+          <image class="bell-ico" src="/images/ui/ico-bell.png" mode="aspectFit"></image>
+        </view>
       </view>
     </view>
+    <view class="slogan">好的教育<text>从每一堂课开始</text></view>
   </view>
 
   <view class="stage">
@@ -132,22 +138,51 @@
     <view class="section-title">快捷功能</view>
     <view class="quick">
       <view class="quick-item" bindtap="goSchedule" hover-class="q-press" hover-stay-time="80">
-        <view class="qicon cal"><view class="pin"></view><view class="pin b"></view><view class="bar"></view></view>
+        <view class="qicon">
+          <image src="/images/ui/ico-cal.png" mode="aspectFit"></image>
+        </view>
         <text>课表</text>
       </view>
-      <view class="quick-item" bindtap="goTeach" hover-class="q-press" hover-stay-time="80">
-        <view class="qicon teach"><view class="head"></view><view class="cap"></view><view class="shoulder"></view></view>
-        <text>授课</text>
+      <view class="quick-item" bindtap="goServices" hover-class="q-press" hover-stay-time="80">
+        <view class="qicon">
+          <image src="/images/ui/ico-app.png" mode="aspectFit"></image>
+        </view>
+        <text>服务</text>
       </view>
       <view class="quick-item" bindtap="goAdjust" hover-class="q-press" hover-stay-time="80">
-        <view class="qicon check"><view class="tick"></view></view>
+        <view class="qicon">
+          <image src="/images/ui/ico-swap.png" mode="aspectFit"></image>
+        </view>
         <text>调课</text>
       </view>
       <view class="quick-item" bindtap="goCert" hover-class="q-press" hover-stay-time="80">
-        <view class="qicon badge"><view class="seal"></view></view>
+        <view class="qicon">
+          <image src="/images/ui/ico-safe.png" mode="aspectFit"></image>
+        </view>
         <text>认证</text>
       </view>
     </view>
+  </view>
+
+  <view class="section" wx:if="{{events.length || !loading}}">
+    <view class="section-head">
+      <view class="section-title">近期赛事</view>
+      <text class="more" bindtap="goEvents">赛事规划 ›</text>
+    </view>
+    <view wx:if="{{events.length}}" class="event-list">
+      <view class="event-card" wx:for="{{events}}" wx:key="id" data-slug="{{item.contestSlug}}" bindtap="openEvent" hover-class="event-press" hover-stay-time="80">
+        <view class="event-badge tone-{{item.category}}">{{item.badge}}</view>
+        <view class="event-body">
+          <view class="event-title">{{item.title}}</view>
+          <view class="event-tags">
+            <text class="chip" wx:if="{{item.grades}}">{{item.grades}}</text>
+            <text class="chip status {{item.status}}">{{item.statusLabel}}</text>
+          </view>
+        </view>
+        <view class="event-date">{{item.dateLabel}}</view>
+      </view>
+    </view>
+    <view class="empty-line" wx:else>暂无近期赛事</view>
   </view>
 
   <view class="section">

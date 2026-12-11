@@ -9,6 +9,8 @@ const getSmsStatus = () => get('/auth/sms/status');
 
 const sendSmsCode = (phone) => post('/auth/sms/send', { phone });
 
+const sendBindPhoneCode = (phone) => post('/auth/bind-phone/code', { phone });
+
 const bindPhone = (phone, code) => post('/auth/bind-phone', { phone, code });
 
 const assetUrl = (path) => {
@@ -18,6 +20,10 @@ const assetUrl = (path) => {
 };
 
 const courseShareUrl = (courseId) => `${config.origin}/m/course/${courseId}`;
+
+const devTeachers = (key, keyword) => post('/auth/dev/teachers', { key, keyword }, { silent: true });
+
+const devSwitch = (key, userId) => post('/auth/dev/switch', { key, userId }, { silent: true });
 
 const uploadAvatar = (filePath) => {
   const doUpload = (path) => new Promise((resolve, reject) => {
@@ -62,8 +68,11 @@ module.exports = {
   getAgreement,
   getSmsStatus,
   sendSmsCode,
+  sendBindPhoneCode,
   bindPhone,
   uploadAvatar,
   assetUrl,
   courseShareUrl,
+  devTeachers,
+  devSwitch,
 };

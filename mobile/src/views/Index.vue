@@ -6,16 +6,16 @@
     <div class="top-spacer" />
 
     <div class="hello">
-      <div class="hello-main">
-        <div class="hello-title">{{ greetText }}，{{ name }}</div>
-        <div class="hello-sub">今天的课、授课安排和可抢课程</div>
-      </div>
-      <div class="hello-side">
-        <div class="slogan">好的教育<span class="u">从每一堂课开始</span></div>
+      <div class="hello-top">
+        <div class="hello-main">
+          <div class="hello-title">{{ greetText }}，{{ name }}</div>
+          <div class="hello-sub">今天的课、授课安排和可抢课程</div>
+        </div>
         <button type="button" class="bell" aria-label="消息" @click="onBell">
           <span class="bell-body" /><span class="bell-clapper" />
         </button>
       </div>
+      <div class="slogan">好的教育<span class="u">从每一堂课开始</span></div>
     </div>
 
     <div v-if="loading" class="hero skel">
@@ -90,18 +90,45 @@
       <div class="section-title">快捷功能</div>
       <div class="quick">
         <button type="button" class="quick-item" @click="router.push('/schedule')">
-          <div class="qicon cal" /><span>课表</span>
+          <div class="qicon"><img :src="`${base}images/ui/ico-cal.png`" alt="" /></div><span>课表</span>
         </button>
-        <button type="button" class="quick-item" @click="router.push('/teaching')">
-          <div class="qicon teach" /><span>授课</span>
+        <button type="button" class="quick-item" @click="router.push('/services')">
+          <div class="qicon"><img :src="`${base}images/ui/ico-app.png`" alt="" /></div><span>服务</span>
         </button>
         <button type="button" class="quick-item" @click="router.push('/adjust')">
-          <div class="qicon check" /><span>调课</span>
+          <div class="qicon"><img :src="`${base}images/ui/ico-swap.png`" alt="" /></div><span>调课</span>
         </button>
         <button type="button" class="quick-item" @click="goCert">
-          <div class="qicon badge" /><span>认证</span>
+          <div class="qicon"><img :src="`${base}images/ui/ico-safe.png`" alt="" /></div><span>认证</span>
         </button>
       </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title">近期赛事</div>
+        <button type="button" class="more" @click="router.push('/events')">赛事规划 ›</button>
+      </div>
+      <div v-if="events.length" class="event-list">
+        <button
+          v-for="item in events"
+          :key="item.id"
+          type="button"
+          class="event-card"
+          @click="router.push('/events')"
+        >
+          <span class="event-badge" :class="`tone-${item.category}`">{{ item.badge }}</span>
+          <span class="event-body">
+            <strong>{{ item.title }}</strong>
+            <span class="event-tags">
+              <i v-if="item.grades">{{ item.grades }}</i>
+              <i class="status" :class="item.status">{{ item.statusLabel }}</i>
+            </span>
+          </span>
+          <em class="event-date">{{ item.dateLabel }}</em>
+        </button>
+      </div>
+      <p v-else class="empty-line">暂无近期赛事</p>
     </section>
 
     <section class="section">
@@ -139,18 +166,20 @@
 <script setup>
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { getRecommendCourses, getToday } from '../api';
+import { getEventMoments, getRecommendCourses, getToday } from '../api';
 import { showToast } from '../api/request';
 import { getUser } from '../store';
 import { greet, remainText, requireLogin, weekdayText } from '../utils/helpers';
 
 const router = useRouter();
+const base = import.meta.env.BASE_URL || '/';
 
 const greetText = ref(greet());
 const name = ref('老师');
 const today = ref(null);
 const remain = ref('');
 const recommend = ref([]);
+const events = ref([]);
 const loading = ref(true);
 
 onMounted(() => {
@@ -162,7 +191,7 @@ onMounted(() => {
 function decorate(list) {
   const tones = ['blue', 'purple', 'cyan'];
   return (list || [])
-    .filter((item) => item.openGrab)
+    .filter((item) => item && !item.teacherId && item.openGrab)
     .map((item, index) => {
       const span = [item.startTime, item.endTime].filter(Boolean).join(' - ');
       const when = [weekdayText(item.weekday), span].filter(Boolean).join(' ');
@@ -178,13 +207,19 @@ function decorate(list) {
 async function load() {
   loading.value = true;
   try {
-    const [todayData, rec] = await Promise.all([
+    const [todayData, rec, eventData] = await Promise.all([
       getToday().catch(() => null),
       getRecommendCourses(12).catch(() => []),
+      getEventMoments({ upcoming: 1, limit: 3 }).catch(() => null),
     ]);
-    today.value = todayData;
-    remain.value = todayData?.next ? remainText(todayData.next.startTime) : '';
+    const mine = ((todayData && todayData.courses) || []).filter((item) => item.isMine);
+    const next = mine[0] || null;
+    today.value = todayData
+      ? { ...todayData, courses: mine, next, total: mine.length }
+      : null;
+    remain.value = next ? remainText(next.startTime) : '';
     recommend.value = decorate(rec);
+    events.value = eventData?.list || [];
   } catch {
     /* ignore */
   } finally {
@@ -215,8 +250,12 @@ function onBell() {
 <style scoped>
 .page {
   position: relative;
+  min-height: 100vh;
+  width: 100%;
+  box-sizing: border-box;
   padding: calc(8 * var(--r)) calc(28 * var(--r)) 0;
   background: linear-gradient(180deg, #e7eefc 0%, #f4f7fb calc(220 * var(--r)), #f7f8fa 100%);
+  overflow-x: hidden;
 }
 .topbar {
   position: fixed;
@@ -240,13 +279,53 @@ function onBell() {
   font-weight: 650;
 }
 .top-spacer { height: calc(88 * var(--r) + env(safe-area-inset-top)); }
-.hello { display: flex; align-items: flex-start; justify-content: space-between; gap: calc(16 * var(--r)); margin-top: calc(8 * var(--r)); }
-.hello-title { font-size: calc(44 * var(--r)); font-weight: 700; color: #111827; line-height: 1.25; }
-.hello-sub { margin-top: calc(10 * var(--r)); color: #98a2b3; font-size: calc(26 * var(--r)); }
-.hello-side { display: flex; align-items: center; gap: calc(16 * var(--r)); flex-shrink: 0; }
-.slogan { width: calc(168 * var(--r)); color: #c5cad3; font-size: calc(22 * var(--r)); line-height: 1.45; text-align: right; }
+.hello {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--r));
+  width: 100%;
+  margin-top: calc(8 * var(--r));
+}
+.hello-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(16 * var(--r));
+  width: 100%;
+}
+.hello-main { flex: 1; min-width: 0; }
+.hello-title {
+  font-size: calc(44 * var(--r));
+  font-weight: 700;
+  color: #111827;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hello-sub {
+  margin-top: calc(10 * var(--r));
+  color: #98a2b3;
+  font-size: calc(26 * var(--r));
+  line-height: 1.45;
+}
+.slogan {
+  align-self: flex-end;
+  max-width: 70%;
+  color: #c5cad3;
+  font-size: calc(22 * var(--r));
+  line-height: 1.45;
+  text-align: right;
+}
 .slogan .u { border-bottom: calc(8 * var(--r)) solid rgba(47, 108, 246, 0.22); }
-.bell { width: calc(56 * var(--r)); height: calc(56 * var(--r)); position: relative; }
+.bell {
+  width: calc(56 * var(--r));
+  height: calc(56 * var(--r));
+  position: relative;
+  flex-shrink: 0;
+}
 .bell-body {
   display: block;
   width: calc(28 * var(--r));
@@ -364,42 +443,36 @@ function onBell() {
   border-radius: calc(28 * var(--r));
   background: linear-gradient(180deg, #f8fbff, #e7efff);
   box-shadow: 0 calc(10 * var(--r)) 0 #d6e4ff;
-}
-.cal { position: relative; }
-.cal::before, .cal::after {
-  content: '';
-  position: absolute;
-  top: calc(16 * var(--r));
-  width: calc(4 * var(--r));
-  height: calc(14 * var(--r));
-  background: #2f6cf6;
-  border-radius: calc(4 * var(--r));
-}
-.cal::before { left: calc(28 * var(--r)); }
-.cal::after { right: calc(28 * var(--r)); }
-.teach { background: radial-gradient(circle at 50% 35%, #2f6cf6 0, #2f6cf6 calc(12 * var(--r)), transparent calc(13 * var(--r))), linear-gradient(180deg, #f8fbff, #e7efff); }
-.check { position: relative; }
-.check::after {
-  content: '✓';
-  position: absolute;
-  inset: 0;
   display: grid;
   place-items: center;
-  color: #2f6cf6;
-  font-weight: 700;
 }
-.badge { position: relative; }
-.badge::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: calc(36 * var(--r));
-  height: calc(28 * var(--r));
-  border: calc(3 * var(--r)) solid #2f6cf6;
-  border-radius: calc(8 * var(--r));
+.qicon img { width: calc(52 * var(--r)); height: calc(52 * var(--r)); }
+.event-list { display: flex; flex-direction: column; gap: 10px; }
+.event-card {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px;
+  border: 0; border-radius: 16px; background: #fff; text-align: left;
+  box-shadow: 0 6px 16px rgba(17, 24, 39, .04);
 }
+.event-badge {
+  width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0;
+  display: grid; place-items: center; font-size: 11px; font-weight: 800;
+  background: linear-gradient(160deg, #dbeafe, #93c5fd); color: #1d4ed8;
+}
+.event-badge.tone-science { background: linear-gradient(160deg, #d1fae5, #6ee7b7); color: #047857; }
+.event-badge.tone-cs { background: linear-gradient(160deg, #e0e7ff, #a5b4fc); color: #4338ca; }
+.event-badge.tone-ai, .event-badge.tone-other { background: linear-gradient(160deg, #fae8ff, #e9d5ff); color: #7e22ce; }
+.event-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.event-body strong { color: #111827; font-size: calc(28 * var(--r)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.event-tags i {
+  font-style: normal; height: 20px; line-height: 20px; padding: 0 8px; border-radius: 999px;
+  background: #eff4ff; color: #2563eb; font-size: 11px; font-weight: 650;
+}
+.event-tags i.status.open { background: #ecfdf3; color: #067647; }
+.event-tags i.status.planned { background: #fffaeb; color: #b54708; }
+.event-tags i.status.closed { background: #f2f4f7; color: #667085; }
+.event-date { color: #667085; font-size: 12px; font-weight: 650; font-style: normal; flex-shrink: 0; }
+
 .grab-list { display: flex; flex-direction: column; gap: calc(16 * var(--r)); }
 .grab {
   display: flex;

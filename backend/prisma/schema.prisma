@@ -223,9 +223,11 @@ model ProfitRecord {
   id                 Int       @id @default(autoincrement())
   sessionIncomeId    Int?      @unique @map("session_income_id")
   courseId           Int       @map("course_id")
+  semesterId         Int?      @map("semester_id")
   teacherId          Int?      @map("teacher_id")
   institutionId      Int?      @map("institution_id")
   sessionDate        String?   @map("session_date") // YYYY-MM-DD
+  startTime          String    @default("") @map("start_time") // HH:MM，同一天多节课分开计费
   totalAmount        Float     @map("total_amount") // 校方价格（单节）
   refundAmount       Float     @default(0) @map("refund_amount")
   teacherAmount      Float     @default(0) @map("teacher_amount") // 课时费 / 教师所得
@@ -251,6 +253,7 @@ model ProfitRecord {
   institution        Organization? @relation(fields: [institutionId], references: [id], onDelete: SetNull)
 
   @@index([courseId])
+  @@index([semesterId])
   @@index([teacherId])
   @@index([institutionId])
   @@index([settlementMonth])
@@ -390,17 +393,19 @@ model IdOcrAudit {
 
 // 上课签到
 model CheckIn {
-  id        Int      @id @default(autoincrement())
-  userId    Int      @map("user_id")
-  courseId  Int      @map("course_id")
-  date      String   @map("date")
-  place     String?  @map("place")
-  createdAt DateTime @default(now()) @map("created_at")
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  courseId   Int      @map("course_id")
+  semesterId Int?     @map("semester_id")
+  date       String   @map("date")
+  place      String?  @map("place")
+  createdAt  DateTime @default(now()) @map("created_at")
 
-  user      User     @relation(fields: [userId], references: [id])
-  course    Course   @relation(fields: [courseId], references: [id])
+  user       User     @relation(fields: [userId], references: [id])
+  course     Course   @relation(fields: [courseId], references: [id])
 
   @@unique([userId, courseId, date])
+  @@index([semesterId])
   @@map("check_ins")
 }
 
@@ -605,8 +610,10 @@ model SessionIncome {
   id             Int      @id @default(autoincrement())
   userId         Int      @map("user_id")
   courseId       Int      @map("course_id")
+  semesterId     Int?     @map("semester_id")
   organizationId Int?     @map("organization_id")
   date           String   @map("date")
+  startTime      String   @default("") @map("start_time") // HH:MM，同一天多节课分开计费
   baseFee        Float?   @map("base_fee")
   commission     Float?   @map("commission")
   teacherFee     Float?   @map("teacher_fee")
@@ -618,7 +625,8 @@ model SessionIncome {
   course         Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   profitRecord   ProfitRecord?
 
-  @@unique([userId, courseId, date])
+  @@unique([userId, courseId, date, startTime])
+  @@index([semesterId])
   @@map("session_incomes")
 }
 
@@ -952,6 +960,117 @@ model AppSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("app_settings")
+}
+
+/// 小程序「服务」侧边栏分组（默认夏校 / 冬校）
+model ServiceNavGroup {
+  id        Int              @id @default(autoincrement())
+  name      String
+  sort      Int              @default(0)
+  enabled   Boolean          @default(true)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+  links     ServiceNavLink[]
+
+  @@map("service_nav_groups")
+}
+
+/// 服务侧边栏条目：外链 web-view，或 Markdown 文章（二选一）
+model ServiceNavLink {
+  id        Int             @id @default(autoincrement())
+  groupId   Int             @map("group_id")
+  title     String
+  /// link | article
+  type      String          @default("link")
+  url       String          @default("")
+  content   String          @default("")
+  cover     String          @default("")
+  subtitle  String          @default("")
+  sort      Int             @default(0)
+  enabled   Boolean         @default(true)
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+  group     ServiceNavGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+  @@map("service_nav_links")
+}
+
+/// 小程序「赛事」日历时间轴（赛事时刻）
+model EventMoment {
+  id        Int      @id @default(autoincrement())
+  title     String
+  /// 简短摘要，可选
+  subtitle  String   @default("")
+  /// math | science | cs | ai | other
+  category  String   @default("math")
+  /// 年级标签，如 G6-8 / G3-5
+  grades    String   @default("")
+  /// open=报名中 planned=计划中 closed=已结束
+  status    String   @default("planned")
+  /// YYYY-MM-DD，展示用
+  date      String
+  /// 1-12，便于按月筛选
+  month     Int
+  /// 列表左侧缩写，如 AMC
+  badge     String   @default("")
+  /// 关联赛事合集详情 slug（可选）
+  contestSlug String @default("") @map("contest_slug")
+  sort      Int      @default(0)
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([month, enabled, sort])
+  @@index([date])
+  @@map("event_moments")
+}
+
+/// 小程序「赛事合集」竞赛详情
+model EventContest {
+  id             Int      @id @default(autoincrement())
+  /// 唯一标识，用于小程序路由 /event-detail?slug=
+  slug           String   @unique
+  title          String
+  titleEn        String   @default("") @map("title_en")
+  tagline        String   @default("")
+  /// math | science | cs | ai | other
+  category       String   @default("math")
+  grades         String   @default("")
+  duration       String   @default("")
+  questionCount  String   @default("") @map("question_count")
+  questionType   String   @default("") @map("question_type")
+  /// JSON 字符串数组，如 ["高含金量"]
+  tags           String   @default("[]")
+  /// 合集列表摘要
+  summary        String   @default("")
+  badge          String   @default("")
+  intro          String   @default("")
+  audience       String   @default("")
+  examContent    String   @default("") @map("exam_content")
+  /// JSON [{label,date,key?}] 时间节点；key=exam 高亮
+  milestones     String   @default("[]")
+  /// JSON [{name,desc}]
+  awards         String   @default("[]")
+  /// 考试安排（Markdown）
+  scheduleMd     String   @default("") @map("schedule_md")
+  /// 备考建议（Markdown）
+  adviceMd       String   @default("") @map("advice_md")
+  /// JSON [{q,a}]
+  faq            String   @default("[]")
+  registerUrl    String   @default("") @map("register_url")
+  /// 考试日 YYYY-MM-DD；过期后自动「已结束」
+  examDate       String   @default("") @map("exam_date")
+  /// 结束日，空则用 examDate
+  endDate        String   @default("") @map("end_date")
+  sort           Int      @default(0)
+  enabled        Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([enabled, sort])
+  @@index([category])
+  @@map("event_contests")
 }
 
 /// DIY 排课海报超级临时链接：访客免登录编辑，创建者可多开并实时查看

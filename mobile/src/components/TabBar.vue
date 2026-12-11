@@ -24,6 +24,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { setSlide } from '../utils/tab-slide';
 
 const props = defineProps({
   selected: { type: Number, default: 0 },
@@ -32,8 +33,9 @@ const props = defineProps({
 const router = useRouter();
 const list = [
   { path: '/', text: '首页', icon: `${import.meta.env.BASE_URL}images/tab-home.png`, iconActive: `${import.meta.env.BASE_URL}images/tab-home-active.png` },
+  { path: '/events', text: '赛事', icon: `${import.meta.env.BASE_URL}images/tab-events.png`, iconActive: `${import.meta.env.BASE_URL}images/tab-events-active.png` },
+  { path: '/services', text: '服务', icon: `${import.meta.env.BASE_URL}images/tab-service.png`, iconActive: `${import.meta.env.BASE_URL}images/tab-service-active.png` },
   { path: '/schedule', text: '课表', icon: `${import.meta.env.BASE_URL}images/tab-cal.png`, iconActive: `${import.meta.env.BASE_URL}images/tab-cal-active.png` },
-  { path: '/teaching', text: '授课', icon: `${import.meta.env.BASE_URL}images/tab-teach.png`, iconActive: `${import.meta.env.BASE_URL}images/tab-teach-active.png` },
   { path: '/my', text: '我的', icon: `${import.meta.env.BASE_URL}images/tab-my.png`, iconActive: `${import.meta.env.BASE_URL}images/tab-my-active.png` },
 ];
 
@@ -44,6 +46,7 @@ const pillWidth = computed(() => `calc(${100 / count}% - 6px)`);
 function go(index) {
   const item = list[index];
   if (!item || index === props.selected) return;
+  setSlide(props.selected, index);
   router.push(item.path);
 }
 </script>

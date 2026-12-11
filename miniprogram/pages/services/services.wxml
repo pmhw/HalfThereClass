@@ -1,0 +1,84 @@
+<wxs module="swipe" src="../../utils/tab-swipe.wxs"></wxs>
+<view class="page tab-swipe-pane" style="padding-top: {{padTop}}px;" prop="{{swipeCmd}}" change:prop="{{swipe.propObserver}}" data-index="2" data-width="{{winW}}" bindtouchstart="{{swipe.touchstart}}" bindtouchmove="{{swipe.touchmove}}" bindtouchend="{{swipe.touchend}}" bindtouchcancel="{{swipe.touchcancel}}">
+  <view class="head" style="padding-right: {{side}}px;">
+    <view class="head-text">
+      <text class="title">服务</text>
+      <text class="sub">夏校冬校 · 资料报名与分享</text>
+    </view>
+    <view class="search">
+      <image class="search-ico" src="/images/ui/ico-search.png" mode="aspectFit"></image>
+      <input
+        class="search-input"
+        placeholder="搜索标题…"
+        value="{{keyword}}"
+        confirm-type="search"
+        bindinput="onSearch"
+      />
+    </view>
+  </view>
+
+  <view class="layout" wx:if="{{groups.length}}">
+    <scroll-view class="side" scroll-y enhanced show-scrollbar="{{false}}">
+      <view
+        class="side-item {{activeId === item.id ? 'on' : ''}}"
+        wx:for="{{groups}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onGroup"
+      >
+        <image class="side-ico" src="{{item.icon}}" mode="aspectFit"></image>
+        <text class="side-name">{{item.name}}</text>
+      </view>
+    </scroll-view>
+
+    <scroll-view class="main" scroll-y enhanced show-scrollbar="{{false}}">
+      <view class="main-head">
+        <text class="main-title">{{activeName}}</text>
+        <text class="main-count">{{filtered.length}} 条</text>
+      </view>
+
+      <view
+        class="card"
+        wx:for="{{filtered}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        data-type="{{item.type}}"
+        data-url="{{item.url}}"
+        data-title="{{item.title}}"
+        bindtap="openItem"
+        hover-class="card-press"
+        hover-stay-time="80"
+      >
+        <image
+          wx:if="{{item.cover}}"
+          class="thumb"
+          src="{{item.cover}}"
+          mode="aspectFill"
+        ></image>
+        <view class="thumb placeholder" wx:else>
+          <text>{{item.type === 'article' ? '文' : '链'}}</text>
+        </view>
+        <view class="body">
+          <view class="card-title">{{item.title}}</view>
+          <view class="tags">
+            <text class="tag">{{activeName}}</text>
+            <text class="tag type">{{item.type === 'article' ? '文章' : '外链'}}</text>
+          </view>
+          <view class="meta" wx:if="{{item.subtitle}}">{{item.subtitle}}</view>
+        </view>
+      </view>
+
+      <view class="empty" wx:if="{{!filtered.length && !loading}}">
+        {{keyword ? '没有匹配内容' : '这里还没有内容'}}
+      </view>
+    </scroll-view>
+  </view>
+
+  <view class="empty-page" wx:elif="{{loading}}">
+    <view class="empty-sub">加载中…</view>
+  </view>
+  <view class="empty-page" wx:else>
+    <view class="empty-title">服务筹备中</view>
+    <view class="empty-sub">夏校冬校等入口会显示在这里</view>
+  </view>
+</view>

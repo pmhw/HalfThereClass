@@ -1,4 +1,6 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import {
@@ -46,7 +48,15 @@ export class AuthService {
 
     let user = await this.userService.findByOpenid(openid);
     if (!user) {
-      user = await this.userService.create(openid, { nickname, avatar });
+      try {
+        user = await this.userService.create(openid, { nickname, avatar });
+      } catch (err: any) {
+        // 并发首次登录可能撞 openid 唯一约束，改为取已有账号
+        if (err?.code === 'P2002') {
+          user = await this.userService.findByOpenid(openid);
+        }
+        if (!user) throw err;
+      }
     } else {
       user = await this.userService.applyLogin(user.id, { nickname, avatar });
     }
@@ -77,12 +87,29 @@ export class AuthService {
     return this.issueSession(user);
   }
 
-  /** 已登录的微信用户绑定手机号；若手机号已有 H5 账号则合并并保留认证 */
+  /** 更换手机号发码：与已绑定号码相同则不发送；间隔仍为 60 秒 */
+  async sendBindPhoneCode(
+    userId: number,
+    phone: string,
+    req?: { ip?: string; headers?: Record<string, any>; socket?: { remoteAddress?: string } },
+  ) {
+    const current = await this.userService.findById(userId);
+    if (current.phone && current.phone === phone) {
+      throw new BadRequestException('与当前绑定手机号相同，无需获取验证码');
+    }
+    return this.smsService.sendLoginCode(phone, req);
+  }
+
+  /** 已登录用户绑定或更换手机号；微信侧若新号已有 H5 账号则合并并保留认证 */
   async bindPhone(
     userId: number,
     dto: { phone: string; code: string },
     req?: { ip?: string; headers?: Record<string, any>; socket?: { remoteAddress?: string } },
   ) {
+    const current = await this.userService.findById(userId);
+    if (current.phone && current.phone === dto.phone) {
+      throw new BadRequestException('与当前绑定手机号相同');
+    }
     rateLimit(`sms-bind:${clientIp(req)}`, 40, 15 * 60 * 1000);
     const phone = this.smsService.consumeLoginCode(dto.phone, dto.code);
     const user = await this.userService.bindPhoneAndMerge(userId, phone);
@@ -92,6 +119,89 @@ export class AuthService {
   /** 设备号登录已停用 */
   async mobileLogin() {
     throw new BadRequestException('请使用手机号验证码登录');
+  }
+
+  /**
+   * 小程序只在 envVersion=develop 时带上密钥。
+   * 服务器要有 DEV_IMPERSONATE_KEY，或同目录的 dev-impersonate.key。
+   * 对不上就当作接口不存在。
+   */
+  private devImpersonateKey() {
+    const fromEnv = String(process.env.DEV_IMPERSONATE_KEY || '').trim();
+    if (fromEnv) return fromEnv;
+    const files = [
+      join(process.cwd(), 'dev-impersonate.key'),
+      join(process.cwd(), 'dist', 'dev-impersonate.key'),
+    ];
+    for (const file of files) {
+      if (!existsSync(file)) continue;
+      try {
+        const text = readFileSync(file, 'utf8').trim();
+        if (text) return text;
+      } catch {
+        /* 继续找下一处 */
+      }
+    }
+    return '';
+  }
+
+  private assertDevImpersonate(key?: string) {
+    const expect = this.devImpersonateKey();
+    const enabled = process.env.DEV_IMPERSONATE === '1' || !!expect;
+    if (!enabled || !expect || String(key || '').trim() !== expect) {
+      throw new NotFoundException('接口不存在');
+    }
+  }
+
+  async devTeachers(key: string, keyword?: string) {
+    this.assertDevImpersonate(key);
+    const kw = String(keyword || '').trim();
+    const where: any = {
+      OR: [{ role: 'teacher' }, { teacherCert: { isNot: null } }],
+    };
+    if (kw) {
+      where.AND = [{
+        OR: [
+          { nickname: { contains: kw } },
+          { phone: { contains: kw } },
+          { teacherCert: { is: { realName: { contains: kw } } } },
+          { teacherCert: { is: { teacherNo: { contains: kw } } } },
+        ],
+      }];
+    }
+    const rows = await this.prisma.user.findMany({
+      where,
+      take: 40,
+      orderBy: { id: 'desc' },
+      select: {
+        id: true,
+        nickname: true,
+        phone: true,
+        avatar: true,
+        role: true,
+        status: true,
+        teacherCert: { select: { realName: true, teacherNo: true, status: true } },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.teacherCert?.realName || row.nickname || `用户${row.id}`,
+      nickname: row.nickname || '',
+      phone: row.phone || '',
+      teacherNo: row.teacherCert?.teacherNo || '',
+      certStatus: row.teacherCert?.status || '',
+      role: row.role,
+      status: row.status,
+    }));
+  }
+
+  async devSwitch(key: string, userId: number) {
+    this.assertDevImpersonate(key);
+    const id = Number(userId);
+    if (!Number.isFinite(id) || id <= 0) throw new BadRequestException('请选择老师');
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('账号不存在');
+    return this.issueSession(user);
   }
 
   private issueSession(user: {
@@ -131,9 +241,14 @@ export class AuthService {
       throw new UnauthorizedException('微信登录未配置，请在后台「系统设置 → 小程序」填写 AppID 和 AppSecret');
     }
     const url = `https://api.weixin.qq.com/sns/jscode2session?appid=${encodeURIComponent(appid)}&secret=${encodeURIComponent(secret)}&js_code=${encodeURIComponent(code)}&grant_type=authorization_code`;
-    const response = await fetch(url);
-    const data = await response.json() as { openid?: string; errmsg?: string };
-    if (!data.openid) throw new UnauthorizedException(data.errmsg || '微信登录失败');
+    let data: { openid?: string; errmsg?: string; errcode?: number };
+    try {
+      const response = await fetch(url);
+      data = await response.json();
+    } catch (err: any) {
+      throw new UnauthorizedException(`微信登录暂时不可用：${err?.message || '网络异常'}`);
+    }
+    if (!data?.openid) throw new UnauthorizedException(data?.errmsg || '微信登录失败');
     return data.openid;
   }
 
@@ -146,6 +261,11 @@ export class AuthService {
   }
 
   private async generateToken(userId: number, openid: string, role: string): Promise<string> {
-    return this.jwtService.signAsync({ userId, openid, role });
+    const secret = process.env.JWT_SECRET;
+    if (!secret) throw new UnauthorizedException('登录服务未就绪，请稍后重试');
+    return this.jwtService.signAsync(
+      { userId, openid, role },
+      { secret, expiresIn: (process.env.JWT_EXPIRES_IN || '30d') as any },
+    );
   }
 }

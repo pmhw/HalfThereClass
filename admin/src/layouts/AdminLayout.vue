@@ -392,6 +392,16 @@ const menuSource = [
     ],
   },
   {
+    key: 'content',
+    label: '内容管理',
+    icon: 'book',
+    children: [
+      { to: '/service-nav', label: '服务导航', icon: 'list', perm: 'admin.settings' },
+      { to: '/event-moments', label: '赛事时刻', icon: 'cal', perm: 'admin.settings' },
+      { to: '/event-contests', label: '赛事内容页', icon: 'book', perm: 'admin.settings' },
+    ],
+  },
+  {
     key: 'admin',
     label: '权限管理',
     icon: 'users',

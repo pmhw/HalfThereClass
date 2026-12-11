@@ -1,5 +1,7 @@
 const courseService = require('../../services/course.js');
 const util = require('../../utils/util.js');
+const { get } = require('../../utils/request.js');
+const tabSwipe = require('../../utils/tab-swipe.js');
 
 function pad(n) {
   return `${n}`.padStart(2, '0');
@@ -17,8 +19,45 @@ function hoursOf(start, end) {
   return Number.isInteger(hours) ? `${hours}小时` : `${Math.round(hours * 10) / 10}小时`;
 }
 
+function todayKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function weekdayOf(date) {
+  const value = new Date(`${date}T12:00:00`);
+  const day = value.getDay();
+  return day === 0 ? 7 : day;
+}
+
+function markOf(title) {
+  const pairs = [['数学', '数'], ['英语', '英'], ['语文', '语'], ['物理', '物'], ['化学', '化'], ['生物', '生'], ['历史', '史'], ['地理', '地'], ['科学', '科']];
+  const text = title || '';
+  for (let i = 0; i < pairs.length; i += 1) {
+    if (text.includes(pairs[i][0])) return { initial: pairs[i][1], tone: i % 2 === 0 ? 'blue' : 'purple' };
+  }
+  return { initial: text.slice(0, 1) || '课', tone: 'blue' };
+}
+
+function decorate(list, date) {
+  const weekday = weekdayOf(date);
+  return (list || []).filter((item) => item.locked || !item.weekday || item.weekday === weekday).map((item) => {
+    const mark = markOf(item.title);
+    const when = [item.startTime, item.endTime].filter(Boolean).join(' - ');
+    const place = [item.school, item.gradeLabel].filter(Boolean).join(' · ');
+    return {
+      ...item,
+      ...mark,
+      when: when || '时间待定',
+      place: place || '学校待定',
+      room: item.classroom || '教室待定',
+    };
+  });
+}
+
 Page({
   data: {
+    tab: 'cal',
     year: 2026,
     month: 9,
     title: '',
@@ -30,27 +69,72 @@ Page({
     selectedMark: '',
     weekLabels: ['一', '二', '三', '四', '五', '六', '日'],
     loggedIn: false,
+    certified: false,
+    lockedCount: 0,
+    list: [],
+    shown: [],
+    date: '',
+    dateLabel: '今日',
+    swipeX: 0,
+    swipeStyle: '',
+  },
+
+  onLoad(query) {
+    tabSwipe.attach(this, 3);
+    if (query && query.tab === 'teach') this.setData({ tab: 'teach' });
+  },
+
+  onSwipeCommit(payload) {
+    tabSwipe.commit(this, payload);
+  },
+
+  onSwipeReset() {
+    tabSwipe.reset(this);
   },
 
   onShow() {
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setSelected(1);
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setSelected(3);
+    const preferred = wx.getStorageSync('scheduleTab');
+    if (preferred === 'teach' || preferred === 'cal') {
+      wx.removeStorageSync('scheduleTab');
+      this.setData({ tab: preferred });
+    }
     const loggedIn = util.checkLogin();
-    this.setData({ loggedIn });
-    wx.setNavigationBarTitle({ title: loggedIn ? '课表' : '登录' });
-    if (!loggedIn) return;
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth() + 1;
+    const date = this.data.date || todayKey();
     this.setData({
-      year,
-      month,
-      selected: `${year}-${pad(month)}-${pad(now.getDate())}`,
+      loggedIn,
+      date,
+      dateLabel: date === todayKey() ? '今日' : `${date.slice(5, 7)}月${date.slice(8)}日`,
     });
-    this.load();
+    wx.setNavigationBarTitle({ title: loggedIn ? '课表' : '登录' });
+    if (!loggedIn) {
+      tabSwipe.enter(this);
+      return;
+    }
+    tabSwipe.afterEnter(this, () => {
+      if (this.data.tab === 'teach') this.loadTeach();
+      else this.bootCal();
+    });
   },
 
   onAuthed() {
     this.onShow();
+  },
+
+  onTab(e) {
+    const tab = e.currentTarget.dataset.tab;
+    if (!tab || tab === this.data.tab) return;
+    this.setData({ tab });
+    if (tab === 'teach') this.loadTeach();
+    else this.bootCal();
+  },
+
+  bootCal() {
+    const now = new Date();
+    const year = this.data.year && this.data.sessions.length ? this.data.year : now.getFullYear();
+    const month = this.data.month && this.data.sessions.length ? this.data.month : now.getMonth() + 1;
+    const selected = this.data.selected || `${year}-${pad(month)}-${pad(now.getDate())}`;
+    this.setData({ year, month, selected }, () => this.load());
   },
 
   async load() {
@@ -68,6 +152,19 @@ Page({
     }
   },
 
+  loadTeach() {
+    get('/teacher/courses').then((data) => {
+      const list = (data && data.list) || [];
+      const lockedCount = list.filter((item) => item.locked).length;
+      this.setData({
+        certified: !!(data && data.certified),
+        lockedCount,
+        list,
+        shown: decorate(list, this.data.date || todayKey()),
+      });
+    }).catch(() => {});
+  },
+
   expandWeekly(courses, year, month) {
     const days = new Date(year, month, 0).getDate();
     const rows = [];
@@ -80,12 +177,12 @@ Page({
           id: `${item.id}-${key}`,
           courseId: item.id,
           date: key,
-          startTime: item.startTime,
-          endTime: item.endTime,
-          title: item.title,
-          school: item.school,
-          classroom: item.classroom,
-          gradeLabel: item.gradeLabel,
+          startTime: item.startTime || '',
+          endTime: item.endTime || '',
+          title: item.title || '',
+          school: item.school || '',
+          classroom: item.classroom || '',
+          gradeLabel: item.gradeLabel || '',
           isMine: item.isMine,
           label: '每周',
           status: 'scheduled',
@@ -129,10 +226,24 @@ Page({
     this.setData({
       cells,
       selectedMark,
-      visible: sessions.filter((item) => item.date === selected).map((item) => ({
-        ...item,
-        hours: hoursOf(item.startTime, item.endTime),
-      })),
+      visible: sessions.filter((item) => item.date === selected).map((item) => {
+        const school = item.school || '';
+        const gradeLabel = item.gradeLabel || '';
+        const classroom = item.classroom || '';
+        const place = [school, gradeLabel].filter(Boolean).join(' · ');
+        return {
+          ...item,
+          school,
+          gradeLabel,
+          classroom,
+          note: item.note || '',
+          startTime: item.startTime || '',
+          endTime: item.endTime || '',
+          place: place || '学校待定',
+          room: classroom || '',
+          hours: hoursOf(item.startTime, item.endTime),
+        };
+      }),
     });
   },
 
@@ -159,7 +270,31 @@ Page({
     this.setData({ selected: date }, () => this.paint());
   },
 
+  onDate(e) {
+    const date = e.detail.value;
+    this.setData({
+      date,
+      dateLabel: date === todayKey() ? '今日' : `${date.slice(5, 7)}月${date.slice(8)}日`,
+      shown: decorate(this.data.list, date),
+    });
+  },
+
+  goContract() {
+    wx.navigateTo({ url: '/pages/contract/contract' });
+  },
+
   open(e) {
     wx.navigateTo({ url: `/pages/course-detail/course-detail?id=${e.currentTarget.dataset.id}` });
+  },
+
+  openTeach(e) {
+    const id = e.currentTarget.dataset.id;
+    const locked = e.currentTarget.dataset.locked;
+    if (locked) {
+      wx.navigateTo({ url: '/pages/contract/contract' });
+      return;
+    }
+    if (!id) return;
+    wx.navigateTo({ url: `/pages/course-detail/course-detail?id=${id}` });
   },
 });

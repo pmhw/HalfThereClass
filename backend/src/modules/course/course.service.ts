@@ -50,18 +50,34 @@ export class CourseService {
 
   private async activeScope() {
     const open = await this.scheduleService.currentOpenSemester();
-    if (!open) return {};
+    if (!open) return { activeSemesterId: -1 };
+    // 只展示挂在当前开放学期的课；未挂学期 / 历史学期不进大厅
+    return { activeSemesterId: open.id };
+  }
+
+  /**
+   * 课程大厅只给出还没人认领的课。
+   * 已写上 teacherId、本学期任课、预分配授权或机构承接的课，都不出现。
+   */
+  private async grabableWhere() {
+    const open = await this.scheduleService.currentOpenSemester();
     return {
-      OR: [
-        { activeSemesterId: open.id },
-        { activeSemesterId: null },
-      ],
+      teacherId: null,
+      organizationId: null,
+      grants: { none: {} },
+      termTeachers: {
+        none: open ? { semesterId: open.id, endedAt: null } : { endedAt: null },
+      },
     };
   }
 
   async getCourseList(query: CourseListDto, userId?: number) {
     const { page, pageSize, skip } = getPaginationParams(query);
-    const where: any = { status: 1, ...(await this.activeScope()) };
+    const where: any = {
+      status: 1,
+      ...(await this.activeScope()),
+      ...(await this.grabableWhere()),
+    };
     const gate = await this.teacherGate(userId);
 
     if (query.categoryId) where.categoryId = query.categoryId;
@@ -130,6 +146,7 @@ export class CourseService {
     }
 
     const gate = await this.teacherGate(userId);
+    await this.assertHallVisible(course, userId);
     const view = this.present(course, gate.certified, userId, gate.contracted);
     if (gate.certified && !course.teacherId && userId) {
       // 与教师端其它页面同一口径：机构不允许查看则不展示；允许也只给最终课时费，不露校方价与机构抽成
@@ -178,7 +195,7 @@ export class CourseService {
   async getRecommendCourses(limit = 6, userId?: number) {
     const gate = await this.teacherGate(userId);
     const list = await this.prisma.course.findMany({
-      where: { status: 1, teacherId: null, ...(await this.activeScope()) },
+      where: { status: 1, ...(await this.activeScope()), ...(await this.grabableWhere()) },
       take: limit,
       orderBy: [{ isRecommend: 'desc' }, { seats: 'desc' }, { id: 'desc' }],
       select: courseCardSelect,
@@ -189,7 +206,7 @@ export class CourseService {
   async getHotCourses(limit = 10, userId?: number) {
     const gate = await this.teacherGate(userId);
     const list = await this.prisma.course.findMany({
-      where: { status: 1, ...(await this.activeScope()) },
+      where: { status: 1, ...(await this.activeScope()), ...(await this.grabableWhere()) },
       take: limit,
       orderBy: { studentCount: 'desc' },
       select: courseCardSelect,
@@ -223,19 +240,21 @@ export class CourseService {
             sessionNote: item.note,
             sessionDone: item.status === 'completed' || item.status === 'observe',
           }, gate.certified, userId, gate.contracted))
-      : (await this.prisma.course.findMany({
-          where: { status: 1, weekday, ...(await this.activeScope()) },
-          orderBy: { startTime: 'asc' },
-          select: courseCardSelect,
-        })).map((item) => this.present(item, gate.certified, userId, gate.contracted));
+      : userId
+        ? (await this.prisma.course.findMany({
+            where: { status: 1, weekday, teacherId: userId, ...(await this.activeScope()) },
+            orderBy: { startTime: 'asc' },
+            select: courseCardSelect,
+          })).map((item) => this.present(item, gate.certified, userId, gate.contracted))
+        : [];
     const mine = source.filter((item) => item.isMine);
-    const next = mine[0] || source[0] || null;
+    const next = mine[0] || null;
     const done = !!(next && (next as any).sessionDone);
     return {
       weekday,
       certified: gate.certified,
-      total: source.length,
-      courses: source,
+      total: mine.length,
+      courses: mine,
       next,
       checkedIn: done,
       sessionDone: done,
@@ -243,6 +262,7 @@ export class CourseService {
   }
 
   async getSchedule(userId?: number) {
+    if (!userId) return [];
     const gate = await this.teacherGate(userId);
     const courses = await this.prisma.course.findMany({
       where: {
@@ -311,12 +331,13 @@ export class CourseService {
         data: { status: 'completed', completedAt: new Date(), completionMode: 'manual' },
       });
     }
+    const semesterId = session?.semesterId || course.activeSemesterId || null;
     const record = await this.prisma.checkIn.upsert({
       where: { userId_courseId_date: { userId, courseId, date } },
-      update: {},
-      create: { userId, courseId, date, place: course.school },
+      update: semesterId ? { semesterId } : {},
+      create: { userId, courseId, date, place: course.school, semesterId },
     });
-    await this.staffService.settle(userId, courseId, date, { exclusive: true });
+    await this.staffService.settle(userId, courseId, date, { exclusive: true, startTime: session?.startTime });
     return record;
   }
 
@@ -373,6 +394,27 @@ export class CourseService {
       page,
       pageSize,
     );
+  }
+
+  /** 已绑定老师、机构或预分配的课，只有对应老师本人能打开 */
+  private async assertHallVisible(course: { id: number; teacherId?: number | null; organizationId?: number | null }, userId?: number) {
+    if (course.teacherId) {
+      if (course.teacherId !== userId) throw new NotFoundException('课程不存在');
+      return;
+    }
+    if (course.organizationId) throw new NotFoundException('课程不存在');
+    const open = await this.scheduleService.currentOpenSemester();
+    const [grant, term] = await Promise.all([
+      this.prisma.teacherCourseGrant.findFirst({ where: { courseId: course.id }, select: { userId: true } }),
+      open
+        ? this.prisma.courseTermTeacher.findFirst({
+            where: { courseId: course.id, semesterId: open.id, endedAt: null },
+            select: { teacherId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    if (term && term.teacherId !== userId) throw new NotFoundException('课程不存在');
+    if (grant && grant.userId !== userId) throw new NotFoundException('课程不存在');
   }
 
   private async teacherGate(userId?: number) {

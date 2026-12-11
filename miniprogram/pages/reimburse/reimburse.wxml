@@ -1,3 +1,4 @@
+<nav-bar title="报销单"></nav-bar>
 <view class="page">
   <view class="tip">提交后需管理员审核通过，方可报销打款。</view>
 

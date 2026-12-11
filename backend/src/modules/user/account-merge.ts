@@ -156,7 +156,7 @@ async function reassignUserRows(tx: Tx, keeperId: number, donorId: number) {
   const incomes = await tx.sessionIncome.findMany({ where: { userId: donorId } });
   for (const row of incomes) {
     const exists = await tx.sessionIncome.findUnique({
-      where: { userId_courseId_date: { userId: keeperId, courseId: row.courseId, date: row.date } },
+      where: { userId_courseId_date_startTime: { userId: keeperId, courseId: row.courseId, date: row.date, startTime: row.startTime || '' } },
     });
     if (exists) await tx.sessionIncome.delete({ where: { id: row.id } });
     else await tx.sessionIncome.update({ where: { id: row.id }, data: { userId: keeperId } });

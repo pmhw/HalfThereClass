@@ -1,22 +1,41 @@
 <view class="page">
-  <!-- 头像 -->
-  <form bindsubmit="onSave">
-    <button class="form-item avatar-row" hover-class="none" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
-      <text class="label">头像</text>
-      <view class="value-wrap">
-        <image class="avatar" src="{{avatar || '/images/default-avatar.png'}}" mode="aspectFill"></image>
-        <text class="arrow">用微信头像</text>
+  <nav-bar title="编辑资料"></nav-bar>
+  <view class="hero">
+    <view class="hero-glow"></view>
+    <button class="avatar-btn" hover-class="avatar-press" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+      <image class="avatar" src="{{avatar || '/images/default-avatar.png'}}" mode="aspectFill"></image>
+      <view class="camera">
+        <view class="camera-body"></view>
       </view>
     </button>
+    <text class="hero-tip">点击头像，选择「用微信头像」</text>
+  </view>
 
-    <view class="form-item">
+  <form class="card" bindsubmit="onSave">
+    <view class="field">
       <text class="label">昵称</text>
-      <input class="input" type="nickname" name="nickname" placeholder="点这里，选微信昵称" value="{{nickname}}" bindinput="onNicknameInput" bindchange="onNicknameInput" bindblur="onNicknameInput" maxlength="30" />
+      <input
+        class="input"
+        type="nickname"
+        name="nickname"
+        placeholder="点这里，选微信昵称"
+        placeholder-class="ph"
+        value="{{nickname}}"
+        bindinput="onNicknameInput"
+        bindchange="onNicknameInput"
+        bindblur="onNicknameInput"
+        maxlength="30"
+      />
     </view>
+    <view class="field" wx:if="{{certName}}">
+      <text class="label wide">认证姓名</text>
+      <text class="readonly">{{certName}}</text>
+    </view>
+    <view class="hint">{{certName ? '修改昵称不会改动教师认证姓名' : '点输入框后，再点键盘上方的微信昵称即可填入'}}</view>
 
-    <view class="save-section">
-      <button class="btn btn-primary btn-block" form-type="submit" loading="{{loading}}">保存</button>
-    </view>
+    <button class="save" form-type="submit" loading="{{loading}}" disabled="{{loading}}" hover-class="save-press">
+      {{loading ? '保存中…' : '保存资料'}}
+    </button>
   </form>
   <privacy-popup />
 </view>

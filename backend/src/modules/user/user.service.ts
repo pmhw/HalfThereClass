@@ -12,6 +12,7 @@ import {
   parsePartyA,
 } from '@/common/contract';
 import { renderMarkdown } from '@/common/markdown';
+import { buildContractPdf, contractPdfFileName } from '../../common/contract-pdf';
 import { calculateCourseOrgFee, calculateFee, teacherFeeView } from '@/modules/staff/fee';
 import { normalizeRejectFields, rejectFieldLabels } from '@/common/cert-reject';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -49,6 +50,19 @@ export class UserService {
     return rest;
   }
 
+  /** 资料页：带上认证姓名，供展示。修改昵称不会写这个字段。 */
+  async profileView(userId: number) {
+    const user = await this.findById(userId);
+    const cert = await this.prisma.teacherCert.findUnique({
+      where: { userId },
+      select: { realName: true },
+    });
+    return {
+      ...this.selfView(user),
+      certRealName: cert?.realName || '',
+    };
+  }
+
   async create(openid: string, data?: { nickname?: string; avatar?: string; phone?: string }) {
     return this.prisma.user.create({
       data: {
@@ -61,10 +75,13 @@ export class UserService {
   }
 
   async update(id: number, updateUserDto: UpdateUserDto) {
-    return this.prisma.user.update({
-      where: { id },
-      data: updateUserDto,
-    });
+    const nickname = updateUserDto.nickname?.trim();
+    const avatar = updateUserDto.avatar?.trim();
+    const data: { nickname?: string; avatar?: string } = {};
+    if (nickname) data.nickname = nickname.slice(0, 30);
+    if (avatar) data.avatar = avatar;
+    if (!Object.keys(data).length) return this.findById(id);
+    return this.prisma.user.update({ where: { id }, data });
   }
 
   async getUserStats(userId: number) {
@@ -389,10 +406,54 @@ export class UserService {
     };
   }
 
-  /** 供小程序 downloadFile / 浏览器直接下载的 HTML 文件（打印可另存 PDF） */
+  /**
+   * 供小程序 downloadFile / 浏览器直接下载：返回真实 PDF。
+   * openDocument(fileType=pdf, showMenu=true) 可直接查看并转发给好友。
+   */
   async exportContractFile(userId: number, contractId?: number) {
-    const data = await this.exportContractHtml(userId, contractId);
-    return data;
+    const row = contractId
+      ? await this.prisma.teacherContract.findFirst({ where: { id: contractId, userId } })
+      : await this.prisma.teacherContract.findFirst({
+          where: { userId, status: { in: ['approved', 'pending', 'superseded', 'revoked'] } },
+          orderBy: { id: 'desc' },
+        });
+    if (!row) throw new NotFoundException('没有可导出的合同');
+    const [semester, cert] = await Promise.all([
+      row.semesterId
+        ? this.prisma.semester.findUnique({ where: { id: row.semesterId }, select: { name: true } })
+        : Promise.resolve(null),
+      this.prisma.teacherCert.findUnique({
+        where: { userId },
+        select: { realName: true },
+      }),
+    ]);
+    const teacherName = String(cert?.realName || '').trim();
+    const signDataUri = await this.signDataUri(row.signPath);
+    // 同步刷新 HTML 存档，便于后台预览
+    const html = await this.buildContractHtml(row.title, row.body, row.signPath, semester?.name || '');
+    if (html && html !== row.exportHtml) {
+      await this.prisma.teacherContract.update({
+        where: { id: row.id },
+        data: { exportHtml: html },
+      }).catch(() => undefined);
+    }
+    const pdf = await buildContractPdf({
+      title: row.title,
+      bodyMd: row.body || '',
+      semesterName: semester?.name || '',
+      teacherName,
+      signPath: row.signPath,
+      signDataUri,
+    });
+    return {
+      id: row.id,
+      title: row.title,
+      pdf,
+      status: row.status,
+      signedAt: row.signedAt,
+      teacherName,
+      fileName: contractPdfFileName(teacherName, row.id),
+    };
   }
 
   /** 预分配课程附件：金额展示跟随分配/机构的「教师可见」配置 */
@@ -717,7 +778,6 @@ ${signSrc ? `<div class="sign"><div>乙方签名：</div><img src="${signSrc}" a
         teacherNo,
       },
     });
-    await this.prisma.user.update({ where: { id: userId }, data: { nickname: profile.realName } });
     return cert;
   }
 
@@ -784,17 +844,23 @@ ${signSrc ? `<div class="sign"><div>乙方签名：</div><img src="${signSrc}" a
   }
 
   /**
-   * 微信账号绑定手机号：若该手机号已有独立账号（H5 短信注册），合并到当前微信账号，
-   * 认证、合同、授课、收入、报销、分成等数据全部并入。
+   * 绑定 / 更换手机号（须先短信验证目标号码）。
+   * - 微信账号：若新号已有 H5 短信账号则合并；若已绑其他微信则拒绝。
+   * - H5 短信账号：直接改绑到新号（openid 同步为 phone:新号）。
    */
   async bindPhoneAndMerge(keeperId: number, phone: string) {
     const keeper = await this.findById(keeperId);
-    if (isPhoneOpenid(keeper.openid)) {
-      throw new BadRequestException('请在微信小程序内绑定手机号');
-    }
     if (keeper.phone === phone) return keeper;
-    if (keeper.phone && keeper.phone !== phone) {
-      throw new BadRequestException('当前账号已绑定其他手机号，如需更换请联系管理员');
+
+    if (isPhoneOpenid(keeper.openid)) {
+      const taken = await this.findByPhone(phone);
+      if (taken && taken.id !== keeperId) {
+        throw new BadRequestException('该手机号已被其他账号使用');
+      }
+      return this.prisma.user.update({
+        where: { id: keeperId },
+        data: { phone, openid: `phone:${phone}` },
+      });
     }
 
     const donor = await this.findByPhone(phone);
@@ -805,7 +871,13 @@ ${signSrc ? `<div class="sign"><div>乙方签名：</div><img src="${signSrc}" a
     if (!isPhoneOpenid(donor.openid)) {
       throw new BadRequestException('该手机号已绑定其他微信账号');
     }
-    return this.prisma.$transaction((tx) => mergeUserInto(tx, keeperId, donor.id), { timeout: 60000 });
+    // 更换手机号时先清空旧号，避免合并校验「两边手机号不同」
+    return this.prisma.$transaction(async (tx) => {
+      if (keeper.phone && keeper.phone !== phone) {
+        await tx.user.update({ where: { id: keeperId }, data: { phone: null } });
+      }
+      return mergeUserInto(tx, keeperId, donor.id);
+    }, { timeout: 60000 });
   }
 }
 
