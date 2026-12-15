@@ -114,14 +114,26 @@
             </div>
             <div v-if="privateOpenId === acc.id" class="private-entries">
               <div v-if="!(acc.entries || []).length" class="empty-line">暂无流水</div>
-              <div v-for="entry in acc.entries || []" :key="entry.id" class="entry-row" :class="[entry.direction, entry.kind]">
+              <div
+                v-for="entry in acc.entries || []"
+                :key="entry.id"
+                class="entry-row"
+                :class="[entry.direction, entry.kind]"
+                role="button"
+                tabindex="0"
+                @click="openEntryDetail(acc, entry)"
+                @keydown.enter.prevent="openEntryDetail(acc, entry)"
+              >
                 <div class="entry-top">
                   <em class="entry-kind" :class="entry.kind">{{ entry.kindLabel }}</em>
                   <span class="entry-amt" :class="entry.direction">{{ entry.direction === 'in' ? '+' : '−' }}{{ money(entry.amount) }}</span>
                 </div>
                 <small v-if="entry.detail" class="entry-detail">{{ entry.detail }}</small>
                 <small v-else-if="entry.note" class="entry-note">{{ entry.note }}</small>
-                <small>{{ formatAuditTime(entry.createdAt) }} · {{ entry.adminName || '管理员' }}</small>
+                <small class="entry-meta">
+                  <span>{{ formatAuditTime(entry.createdAt) }} · {{ entry.adminName || '管理员' }}</span>
+                  <span class="entry-more">详情</span>
+                </small>
               </div>
             </div>
           </div>
@@ -413,6 +425,68 @@
           </div>
         </aside>
       </div>
+      <PageModal
+        :open="!!entryModal"
+        size="narrow"
+        :title="entryModal?.entry.kindLabel || '私户流水'"
+        :desc="entryModal ? `${entryModal.account.name} · ${formatAuditTime(entryModal.entry.createdAt)}` : ''"
+        @close="closeEntryDetail"
+      >
+        <template v-if="entryModal">
+          <div class="entry-modal-amt" :class="entryModal.entry.direction">
+            {{ entryModal.entry.direction === 'in' ? '+' : '−' }}{{ money(entryModal.entry.amount) }}
+          </div>
+          <p class="entry-modal-detail">{{ entryModal.entry.detail || entryModal.entry.note || '—' }}</p>
+          <dl class="entry-facts">
+            <div>
+              <dt>私户</dt>
+              <dd>{{ entryModal.account.name }}</dd>
+            </div>
+            <div>
+              <dt>状态</dt>
+              <dd>{{ entryStatusLabel(entryModal) }}</dd>
+            </div>
+            <div>
+              <dt>操作人</dt>
+              <dd>{{ entryModal.entry.adminName || '管理员' }}</dd>
+            </div>
+            <div>
+              <dt>时间</dt>
+              <dd>{{ formatAuditTime(entryModal.entry.createdAt) }}</dd>
+            </div>
+            <div v-if="entryModal.entry.note">
+              <dt>备注</dt>
+              <dd>{{ entryModal.entry.note }}</dd>
+            </div>
+            <div>
+              <dt>IP</dt>
+              <dd>{{ entryModal.entry.ip || '—' }}</dd>
+            </div>
+            <div v-if="entryModal.entry.fingerprint">
+              <dt>设备</dt>
+              <dd>{{ shortFp(entryModal.entry.fingerprint) }}</dd>
+            </div>
+          </dl>
+          <div v-if="entryModal.txn" class="entry-txn">
+            <strong>对应银行流水</strong>
+            <p>
+              {{ entryModal.txn.direction === 'in' ? '收入' : '支出' }}
+              {{ entryModal.txn.direction === 'in' ? '+' : '−' }}{{ money(entryModal.txn.amount) }}
+              · {{ entryModal.txn.txnDate }} {{ entryModal.txn.txnTime }}
+            </p>
+            <p>{{ entryModal.txn.counterName || '无对方户名' }}<template v-if="entryModal.txn.summary"> · {{ entryModal.txn.summary }}</template></p>
+            <p v-if="entryModal.txn.remark">备注 {{ entryModal.txn.remark }}</p>
+          </div>
+          <p v-else-if="entryModal.entry.bankTxnId" class="hint">对应银行流水不在当前列表里，无法在这里核对或取消。</p>
+          <p v-if="entryModal.cancellable" class="hint">划错了可以取消。取消后金额退回该企业私户，原记录保留，并另记一条解除流水。</p>
+          <p v-else-if="entryModal.cancelled" class="hint">这笔划扣已经取消，金额已退回该企业私户。</p>
+        </template>
+        <template v-if="entryModal?.cancellable" #footer>
+          <button class="btn" type="button" @click="closeEntryDetail">关闭</button>
+          <button class="btn danger-fill" type="button" :disabled="busy" @click="cancelOutAlloc(entryModal)">取消这笔划扣</button>
+        </template>
+      </PageModal>
+
       <div v-if="depositOpen" class="bank-drawer-mask" @click.self="closeDeposit">
         <aside class="bank-drawer adjust-drawer" role="dialog" aria-label="从可用余额划入">
           <header class="plus">
@@ -540,6 +614,7 @@
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue';
 import PageLoad from '../components/PageLoad.vue';
+import PageModal from '../components/PageModal.vue';
 import SearchSelect from '../components/SearchSelect.vue';
 import { usePageLoad } from '../composables/usePageLoad';
 import { api } from '../api';
@@ -559,6 +634,7 @@ const data = ref({
 const remarkKey = ref(null);
 const openId = ref(null);
 const privateOpenId = ref(null);
+const entryDetail = ref(null);
 const adjustTarget = ref(null);
 const depositOpen = ref(false);
 const importing = ref(false);
@@ -623,6 +699,69 @@ function closeReserveDetail() {
 
 function togglePrivate(id) {
   privateOpenId.value = privateOpenId.value === id ? null : id;
+}
+
+function linkedBank(entry) {
+  if (!entry?.bankTxnId) return { txn: null, alloc: null };
+  const txn = rows.value.find((row) => row.id === entry.bankTxnId) || null;
+  const alloc = txn?.allocations?.find((item) => item.id === entry.bankAllocId) || null;
+  return { txn, alloc };
+}
+
+function latestOutAllocId(entry) {
+  const acc = privateAccounts.value.find((item) => (item.entries || []).some((row) => row.id === entry.id));
+  const siblings = (acc?.entries || []).filter((row) => row.kind === 'out_alloc' && row.bankAllocId === entry.bankAllocId);
+  return siblings.reduce((max, row) => Math.max(max, row.id), 0);
+}
+
+const entryModal = computed(() => {
+  const pick = entryDetail.value;
+  if (!pick) return null;
+  const account = privateAccounts.value.find((item) => item.id === pick.accountId);
+  const entry = account?.entries?.find((item) => item.id === pick.entryId);
+  if (!account || !entry) return null;
+  const { txn, alloc } = linkedBank(entry);
+  const cancellable = entry.kind === 'out_alloc' && !!alloc?.locked && latestOutAllocId(entry) === entry.id;
+  const cancelled = entry.kind === 'out_alloc' && !!alloc && !alloc.locked;
+  return { account, entry, txn, alloc, cancellable, cancelled };
+});
+
+function openEntryDetail(account, entry) {
+  entryDetail.value = { accountId: account.id, entryId: entry.id };
+}
+
+function closeEntryDetail() {
+  entryDetail.value = null;
+}
+
+function entryStatusLabel(modal) {
+  if (modal.cancellable) return '划扣中，可取消';
+  if (modal.cancelled) return '已取消，已退回私户';
+  if (modal.entry.kind === 'out_alloc_undo') return '解除划扣的退回';
+  return modal.entry.direction === 'in' ? '入账' : '出账';
+}
+
+async function cancelOutAlloc(modal) {
+  const alloc = modal?.alloc;
+  const entry = modal?.entry;
+  if (!alloc?.locked || !entry) return;
+  const ok = await notify.confirm({
+    title: '取消私户划扣',
+    message: `取消「${modal.account.name}」¥${Number(entry.amount).toFixed(2)} 的支出划扣？金额退回该企业私户，原记录保留。`,
+    okText: '确认取消',
+    danger: true,
+  });
+  if (!ok) return;
+  busy.value = true;
+  try {
+    await api.lockBankAlloc(alloc.id, false);
+    notify.success('已取消，金额已退回企业私户');
+    await load();
+  } catch (err) {
+    if (!err?.financeLocked) notify.error(err?.message || '取消失败');
+  } finally {
+    busy.value = false;
+  }
 }
 
 /** Collapsed card hint: latest outflow so 划扣 isn't only visible after expand. */
@@ -1525,7 +1664,9 @@ bindLoad(load);
 .op-btn.minus { color: #b42318; border-color: #fecdca; background: #fef3f2; }
 .op-btn.minus:hover:not(:disabled) { background: #fee4e2; }
 .private-entries { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px dashed #e4e7ec; }
-.entry-row { padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #eef2f6; }
+.entry-row { padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #eef2f6; cursor: pointer; }
+.entry-row:hover { border-color: #c7d7fe; }
+.entry-row:focus-visible { outline: 2px solid #84adff; outline-offset: 1px; }
 .entry-row.adjust_plus { border-color: #abefc6; background: #f6fef9; }
 .entry-row.adjust_minus,
 .entry-row.out_alloc,
@@ -1545,6 +1686,19 @@ bindLoad(load);
 .entry-note, .entry-detail { display: block; margin-top: 4px; color: #344054; font-size: 12px; line-height: 1.45; }
 .entry-detail { font-weight: 600; }
 .entry-row small { display: block; margin-top: 2px; color: #98a2b3; font-size: 12px; line-height: 1.4; }
+.entry-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.entry-more { color: #175cd3; font-weight: 650; flex: none; }
+.entry-modal-amt { font-size: 28px; font-weight: 720; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+.entry-modal-amt.in { color: #067647; }
+.entry-modal-amt.out { color: #b42318; }
+.entry-modal-detail { margin: 8px 0 14px; color: #344054; font-size: 14px; line-height: 1.5; }
+.entry-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 0; }
+.entry-facts div { min-width: 0; }
+.entry-facts dt { color: #98a2b3; font-size: 12px; }
+.entry-facts dd { margin: 2px 0 0; color: #101828; font-size: 13px; word-break: break-all; }
+.entry-txn { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; }
+.entry-txn strong { display: block; font-size: 13px; color: #344054; }
+.entry-txn p { margin: 4px 0 0; color: #475467; font-size: 13px; line-height: 1.45; }
 .adjust-drawer header.plus { border-bottom-color: #abefc6; }
 .adjust-drawer header.minus { border-bottom-color: #fecdca; }
 .adjust-drawer header.plus h3 { color: #067647; }
