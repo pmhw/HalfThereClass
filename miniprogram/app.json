@@ -24,7 +24,8 @@
     "pages/profile/profile",
     "pages/webview/webview",
     "pages/login/login",
-    "pages/frozen/frozen"
+    "pages/frozen/frozen",
+    "pages/xqpay/index"
   ],
   "window": {
     "backgroundTextStyle": "light",

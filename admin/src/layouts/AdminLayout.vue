@@ -1,5 +1,6 @@
 <template>
-  <div class="shell" :class="{ collapsed }">
+  <div class="shell" :class="{ collapsed, 'collection-shell': route.path === '/finance/collections', 'collection-open': collectionOpen }" @keydown.esc="collectionOpen = false">
+    <button v-if="collectionOpen" class="collection-mask" aria-label="关闭菜单" @click="collectionOpen = false"></button>
     <aside class="sidebar">
       <div
         ref="brandEl"
@@ -125,6 +126,7 @@
     <div class="main" :class="{ 'has-tabs': tabs.length }">
       <div class="main-chrome">
         <header class="header">
+          <button v-if="route.path === '/finance/collections'" class="btn collection-nav" :aria-expanded="collectionOpen" @click="collectionOpen = !collectionOpen">菜单</button>
           <div class="crumb">
             <small>{{ route.meta.crumb }}</small>
             <strong>{{ route.meta.title }}</strong>
@@ -328,6 +330,7 @@ const popEl = ref(null);
 let updateTimer = 0;
 let pollTimer = 0;
 let updateRun = 0;
+const collectionOpen = ref(false);
 const collapsed = ref(localStorage.getItem('admin_nav_collapsed') === '1');
 const opened = ref({ course: true, trade: false, admin: true, finance: true });
 const result = ref({ courses: [], users: [], orders: [] });
@@ -375,6 +378,9 @@ const menuSource = [
     children: [
       { to: '/orgs', label: '机构列表', icon: 'folder', perm: 'org.list' },
     ],
+  },
+  {
+    key: 'collections', label: '支付中心', icon: 'receipt', to: '/finance/collections', perm: ['finance.collections','finance.merchantRefund'],
   },
   {
     key: 'finance',
@@ -770,6 +776,7 @@ async function guardAccount(force = false) {
   }
 }
 watch(() => route.path, () => {
+  collectionOpen.value = false;
   syncOpen();
   // 路由切换只做轻量节流刷新，避免每次切页打满接口
   loadHeaderNotices(false);
@@ -806,3 +813,18 @@ onUnmounted(() => {
   window.removeEventListener('resize', placeVersionPop);
 });
 </script>
+
+<style scoped>
+.collection-nav, .collection-mask { display: none; }
+@media (max-width: 860px) {
+  .collection-shell .main { margin-left: 0; transition: none; }
+  .collection-shell .sidebar { display: none; }
+  .collection-shell.collection-open .sidebar { display: flex; z-index: 52; }
+  .collection-shell .collection-mask { display: block; position: fixed; inset: 0; background: #10182866; z-index: 51; }
+  .collection-shell .collection-nav { display: inline-flex; }
+  .collection-shell .header { padding: 0 12px; gap: 12px; }
+  .collection-shell .crumb { min-width: 0; }
+  .collection-shell .search, .collection-shell .header-actions > .icon-btn,
+  .collection-shell .notice-wrap, .collection-shell .avatar-meta { display: none; }
+}
+</style>

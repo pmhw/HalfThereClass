@@ -71,7 +71,7 @@ function deviceFingerprint() {
   }
 }
 
-function authHeaders() {
+export function authHeaders() {
   const headers = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -298,6 +298,7 @@ export const api = {
   financeCreateSplit: (body) => request('/api/admin/finance/split/collections', { method: 'POST', body }),
   financeUpdateSplit: (id, body) => request(`/api/admin/finance/split/collections/${id}`, { method: 'PUT', body }),
   financeDeleteSplit: (id) => request(`/api/admin/finance/split/collections/${id}`, { method: 'DELETE' }),
+  financeCollections: (body) => request('/api/admin/finance/collections', { method: 'POST', body }),
   financePayouts: (month) => request(withQuery('/api/admin/finance/payouts', { month })),
   financeSplitSheet: (month) => request(withQuery('/api/admin/finance/split/sheet', { month })),
   financeMarkPayouts: (month, body) => request(`/api/admin/finance/payouts/${month}/mark`, { method: 'POST', body }),

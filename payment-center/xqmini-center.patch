@@ -1,0 +1,44 @@
+--- a/plugins/XqMini/Plugin.php
++++ b/plugins/XqMini/Plugin.php
+@@ -6,7 +6,9 @@ use App\Models\{Order,Payment};
+ use Illuminate\Support\Facades\{Cache,Http};
+ use App\Exceptions\ApiException;
+ 
++require_once __DIR__.'/XqCenter.php';
+ class Plugin extends AbstractPlugin implements PaymentInterface {
++ use XqCenter;
+  const APP='wxc86367b49ae26246';
+  const HOME='https://xingqiuyun.pro';
+  public function boot():void {
+@@ -178,10 +180,11 @@ class Plugin extends AbstractPlugin implements PaymentInterface {
+    $prior=Cache::get($key);
+    if($prior&&(Cache::get("xqmini:$prior")['until']??0)>time()+70)return ['type'=>1,'data'=>self::HOME.'/api/xqmini/cash/'.$prior];
+    $scene=bin2hex(random_bytes(16));
+-   $ttl=600;
+-   $until=time()+$ttl;
++   $dx=self::centerOrder($trade,(int)$order['total_amount']);
++   $until=$dx['expires'];
++   $ttl=$until-time();
+    self::linkCode($scene,$until);
+-   $entry=['trade'=>$trade,'id'=>$id,'amount'=>(int)$order['total_amount'],'until'=>$until,
++   $entry=['center'=>$dx['scene'],'trade'=>$trade,'id'=>$id,'amount'=>(int)$order['total_amount'],'until'=>$until,
+     'notify'=>self::HOME.'/api/v1/guest/payment/notify/XqMini/'.$this->getConfig('uuid')];
+    if(!Cache::put("xqmini:$scene",$entry,$ttl))throw new \RuntimeException();
+    Cache::put($key,$scene,$ttl);
+@@ -212,6 +215,7 @@ class Plugin extends AbstractPlugin implements PaymentInterface {
+   return ['login'=>'微信登录','order'=>'微信下单','verify'=>'应答验签'][$m[1]].'失败 · '.$m[2].' · '.($hints[$m[2]]??'请核对微信商户平台');
+  }
+  static function prepare($s,$code){
++  if(isset($s['center']))return self::centerPrepare($s,$code);
+   $c=self::cfg();
+   try{$session=Http::timeout(6)->get('https://api.weixin.qq.com/sns/jscode2session',[
+    'appid'=>self::APP,'secret'=>$c['secret'],'js_code'=>$code,'grant_type'=>'authorization_code']);}catch(\Throwable $e){self::failStep('login','NETWORK');}
+@@ -244,7 +248,7 @@ class Plugin extends AbstractPlugin implements PaymentInterface {
+   $package='prepay_id='.$r->json('prepay_id');$ts=(string)time();$nonce=bin2hex(random_bytes(16));
+   return ['timeStamp'=>$ts,'nonceStr'=>$nonce,'package'=>$package,'signType'=>'RSA','paySign'=>self::sign(self::APP."\n$ts\n$nonce\n$package\n")];
+  }
+- public function notify($params){return self::notification((int)$this->getConfig('id'));}
++ public function notify($params){if(request()->hasHeader('X-App'))return self::centerNotification((int)$this->getConfig('id'));return self::notification((int)$this->getConfig('id'));}
+  static function notification($id){
+   try{
+    $c=self::cfg();$raw=request()->getContent();

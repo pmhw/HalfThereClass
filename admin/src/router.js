@@ -73,6 +73,7 @@ const router = createRouter({
         { path: 'finance/org-profit', redirect: (to) => ({ path: '/finance', query: { ...to.query, tab: 'org' } }) },
         { path: 'finance/split', component: FinanceSplit, meta: { title: '分成比例', crumb: '财务 / 分成比例', perm: 'finance.split', month: true } },
         { path: 'finance/sheet', component: FinanceSheet, beforeEnter: (to) => (allow(getProfile(), 'finance.split') ? { path: '/finance/split', query: { ...to.query, tab: 'sheet' } } : true), meta: { title: '分成打款单', crumb: '财务 / 分成打款单', perm: ['finance.sheet', 'finance.split', 'finance.payout'], month: true } },
+        { path: 'finance/collections', component: () => import('./views/FinanceCollections.vue'), meta: { title: '支付中心', crumb: '支付中心 / 多商户收款', perm: ['finance.collections','finance.merchantRefund'] } },
         { path: 'finance/payouts', component: FinancePayouts, meta: { title: '财务打款', crumb: '财务 / 财务打款', perm: 'finance.payout', month: true } },
         { path: 'finance/bank', component: FinanceBank, meta: { title: '浦发银行', crumb: '财务 / 浦发银行', perm: 'finance.bank' } },
         { path: 'finance/rules', component: FinanceRules, beforeEnter: (to) => (allow(getProfile(), 'finance.split') ? { path: '/finance/split', query: { ...to.query, dialog: 'course-rules' } } : true), meta: { title: '课程分成规则', crumb: '财务 / 课程分成规则', perm: 'finance.rule' } },

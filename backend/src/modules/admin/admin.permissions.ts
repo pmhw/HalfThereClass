@@ -42,6 +42,8 @@ export const ADMIN_PERMISSION_GROUPS = [
       { key: 'finance.org', label: '机构利润' },
       { key: 'finance.split', label: '分成比例' },
       { key: 'finance.sheet', label: '分成打款单（只读）' },
+      { key: 'finance.merchantRefund', label: '商户退款' },
+      { key: 'finance.collections', label: '多商户收款', desc: '管理自有产品、收款订单与通知' },
       { key: 'finance.payout', label: '财务打款' },
       { key: 'finance.bank', label: '浦发银行' },
       { key: 'finance.rule', label: '课程分成规则' },

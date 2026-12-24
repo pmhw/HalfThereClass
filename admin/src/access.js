@@ -48,6 +48,8 @@ export const PERMISSION_GROUPS = [
       { key: 'finance.org', label: '机构利润', desc: '机构利润与抽成明细' },
       { key: 'finance.split', label: '分成比例', desc: '股东分成、分成规则与合集、月度结算单' },
       { key: 'finance.sheet', label: '分成打款单（只读）', desc: '股东查看每月月度结算单，不能修改' },
+      { key: 'finance.merchantRefund', label: '商户退款', desc: '仅查看并自助退款已绑定商户的订单，需超级管理员在支付中心绑定' },
+      { key: 'finance.collections', label: '多商户收款', desc: '管理自有产品、收款订单与通知' },
       { key: 'finance.payout', label: '财务打款', desc: '按人合并打款并标记已打款' },
       { key: 'finance.bank', label: '浦发银行', desc: '导入浦发交易查询，锁定个人资金、提取垫付' },
       { key: 'finance.rule', label: '课程分成规则', desc: '课程校方价格与课时费（在分成比例页右上角打开）' },
@@ -78,7 +80,7 @@ const LEGACY = {
   comment: ['trade.comment'],
   people: ['people.user', 'people.teacher', 'people.cert'],
   org: ['org.list'],
-  finance: PERMISSIONS.filter((item) => item.group === 'finance').map((item) => item.key),
+  finance: PERMISSIONS.filter((item) => item.group === 'finance' && !['finance.collections','finance.merchantRefund'].includes(item.key)).map((item) => item.key),
   admin: ['admin.account', 'admin.settings'],
 };
 
@@ -101,6 +103,7 @@ export function allow(profile, ...perms) {
 }
 
 export const FINANCE_PERMS = [
+  'finance.collections', 'finance.merchantRefund',
   'finance.statement', 'finance.overview', 'finance.teacher', 'finance.org', 'finance.split',
   'finance.sheet', 'finance.payout', 'finance.bank', 'finance.rule', 'finance.reimburse',
 ];
@@ -143,6 +146,8 @@ const LANDING = [
   ['finance.org', '/finance'],
   ['finance.split', '/finance/split'],
   ['finance.sheet', '/finance/sheet'],
+  ['finance.collections', '/finance/collections'],
+  ['finance.merchantRefund', '/finance/collections'],
   ['finance.payout', '/finance/payouts'],
   ['finance.bank', '/finance/bank'],
   ['finance.rule', '/finance/rules'],

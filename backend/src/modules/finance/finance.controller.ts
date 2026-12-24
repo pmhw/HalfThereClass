@@ -1,8 +1,11 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { AdminService } from '../admin/admin.service';
+import { PrismaService } from '@/common/prisma/prisma.service';
+import { ForbiddenException, Header, ServiceUnavailableException, BadRequestException, Body, Controller, Delete, Get, Param, Post, Put, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { AdminPermissionGuard } from '@/common/guards/admin-permission.guard';
-import { Perm } from '@/modules/admin/admin.permissions';
+import { Perm, hasPermission } from '@/modules/admin/admin.permissions';
 import { FinanceService } from './finance.service';
 import { BankTxnService } from './bank.service';
 import { AdvanceService } from './advance.service';
@@ -14,6 +17,8 @@ import { ReserveService } from './reserve.service';
 @UseGuards(JwtAuthGuard, AdminPermissionGuard)
 export class FinanceAdminController {
   constructor(
+    private modules: ModuleRef,
+    private prisma: PrismaService,
     private finance: FinanceService,
     private bank: BankTxnService,
     private advances: AdvanceService,
@@ -21,6 +26,56 @@ export class FinanceAdminController {
     private privateAccounts: PrivateAccountService,
     private reserves: ReserveService,
   ) {}
+
+  @Perm('finance.collections', 'finance.merchantRefund')
+  @Post('collections')
+  @Header('Cache-Control', 'no-store')
+  async collections(@Body() body: any, @Req() req: any) {
+    const superAdmin = !!req.admin.isSuper;
+    const merchant = !superAdmin && !hasPermission(req.admin, 'finance.collections') && hasPermission(req.admin, 'finance.merchantRefund');
+    if (merchant && !['list', 'refund'].includes(body?.action)) throw new ForbiddenException('商户只可查看本商户订单和退款');
+    if (body?.action === 'refund' && !merchant && !superAdmin) throw new ForbiddenException('没有退款权限');
+    if (body?.action === 'bindOwner' && !superAdmin) throw new ForbiddenException('仅超级管理员可绑定账号');
+    // A cached finance session alone cannot authorize a platform refund.
+    const { pin, ...payload } = body || {};
+    const refundVerified = superAdmin && payload.action === 'refund';
+    if (refundVerified) {
+      if (typeof pin !== 'string' || !/^[0-9]{6}$/.test(pin)) throw new BadRequestException('请输入六位财务密码');
+      await this.modules.get(AdminService, { strict: false }).verifyFinancePin(req.admin.id, pin);
+    }
+    const operators = superAdmin ? (await this.prisma.adminAccount.findMany({
+      where: { status: 1, role: 'admin', isSuper: false },
+      select: { id: true, username: true, name: true, permissions: true, status: true },
+    })).filter(a => hasPermission(a, 'finance.merchantRefund') && !hasPermission(a,'finance.collections'))
+      .map(({id, name, username}) => ({id, name, username})) : [];
+    if (body?.action === 'bindOwner' && body.owner !== null && !operators.some(a=>a.id===body.owner))
+      throw new BadRequestException('请先为独立商户账号分配商户退款权限');
+    if (!superAdmin && ['add', 'rotate', 'wechat'].includes(body?.action)) throw new ForbiddenException('仅超级管理员可管理支付凭据');
+    const token = process.env.PAY_CENTER_TOKEN;
+    if (!token) throw new ServiceUnavailableException('支付中心尚未配置，请联系管理员');
+    try {
+      const result = await fetch('http://127.0.0.1:3218/internal/manage', {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(6000),
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...payload, actor: req.admin.id, superAdmin, merchant, refundVerified }),
+      });
+      if (result.status === 403) throw new ForbiddenException('此账号未绑定该商户，请联系超级管理员');
+      if (result.status === 400 && body.action === 'refund') throw new BadRequestException('金额必须大于零且不能超过剩余可退金额');
+      if (result.status === 409 && body.action === 'refund') throw new BadRequestException('订单金额或退款状态已变化，请刷新后核对');
+      if (result.status === 409 && body.action === 'bindOwner') throw new BadRequestException('账号已绑定其他商户或记录已变化，请刷新核对');
+      if (result.status === 422) throw new BadRequestException('请先配置微信收款账户');
+      if (result.status === 400 && body.action === 'wechat') throw new BadRequestException('请核对微信商户号、证书、公钥 ID 和密钥格式');
+      if (result.status === 400 && body.action === 'add') throw new BadRequestException('请核对商户编号和公网 HTTPS 通知地址，星球云请使用 Duixiao 支付方式的回调地址');
+      if (result.status === 409) throw new BadRequestException('记录已有变化，请刷新后再操作');
+      if (result.status === 400) throw new BadRequestException('请检查商品编号、业务类型、名称和金额');
+      if (result.ok) return { ...await result.json(), operators };
+    } catch (e) {
+      if (e instanceof BadRequestException || e instanceof ForbiddenException) throw e;
+    }
+    throw new ServiceUnavailableException('支付中心暂不可用，请刷新核对操作结果');
+  }
 
   @Perm('finance.overview')
   @Get('overview')

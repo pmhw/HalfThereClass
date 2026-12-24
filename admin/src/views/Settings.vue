@@ -42,6 +42,11 @@
         </span>
         <em :class="wx.ready ? 'ok' : 'wait'">{{ wx.ready ? '已配置' : '未配置' }}</em>
       </button>
+      <button type="button" class="settings-card" data-xqmini="1" @click="openStarPayment($event.currentTarget)">
+        <span class="settings-icon wx">付</span>
+        <span class="settings-copy"><strong>微信小程序支付</strong><small>星球云订阅 · 商户资料与回调</small></span>
+        <em>配置</em>
+      </button>
       <button type="button" class="settings-card" @click="openSms">
         <span class="settings-icon sms">信</span>
         <span class="settings-copy">
@@ -355,6 +360,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { openStarPayment } from '../xqmini';
 import { api, getProfile } from '../api';
 import { adminEntryUrl } from '../adminBase';
 import { FINANCE_PERMS, allow } from '../access';
