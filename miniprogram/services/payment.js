@@ -22,7 +22,29 @@ const requestPayment = (payParams) => {
   });
 };
 
+const requestVirtualPayment = (params, amount) =>
+  new Promise((resolve, reject) => {
+    const { mode, signData, paySig, signature } = params || {};
+    if (mode !== 'short_series_goods' || typeof signData !== 'string' || !paySig || !signature) {
+      return reject(new Error('支付参数不完整'));
+    }
+    const data = JSON.parse(signData);
+    const price = data.activitySellingPrice ?? data.goodsPrice;
+    if (
+      data.buyQuantity !== 1 ||
+      !Number.isSafeInteger(price) ||
+      price <= 0 ||
+      (price / 100).toFixed(2) !== amount ||
+      data.currencyType !== 'CNY'
+    ) {
+      return reject(new Error('支付金额不匹配'));
+    }
+    // Keep the exact signed bytes. Never serialize the parsed data back to WeChat.
+    wx.requestVirtualPayment({ mode, signData, paySig, signature, success: resolve, fail: reject });
+  });
+
 module.exports = {
+  requestVirtualPayment,
   createWxPayment,
   requestPayment,
 };

@@ -1,3 +1,4 @@
+import { prepareV2, queryV2 } from './v2.mjs';
 import { randomBytes, sign, verify, createDecipheriv } from 'node:crypto';
 
 export const nonce = () => randomBytes(16).toString('hex');
@@ -100,6 +101,7 @@ export const wechat = {
     });
     const { openid } = await res.json();
     requireThat(res.ok && openid, 422);
+    if (o.channel === 'jsapi_v2') return prepareV2(c, o, openid);
     const { prepay_id } = await request(c, '/v3/pay/transactions/jsapi', {
       appid: c.appid,
       mchid: c.mchid,
@@ -122,5 +124,8 @@ export const wechat = {
       paySign: rsa(c, [c.appid, timeStamp, nonceStr, pkg, ''].join('\n')),
     };
   },
-  query: (c, o) => request(c, '/v3/pay/transactions/out-trade-no/' + o.id + '?mchid=' + c.mchid),
+  query: (c, o) =>
+    o.channel === 'jsapi_v2'
+      ? queryV2(c, o)
+      : request(c, '/v3/pay/transactions/out-trade-no/' + o.id + '?mchid=' + c.mchid),
 };

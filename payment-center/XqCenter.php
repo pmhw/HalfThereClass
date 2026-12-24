@@ -35,13 +35,21 @@ trait XqCenter
         $r = Http::connectTimeout(3)->timeout($action==='prepare'?13:7)->withoutRedirecting()
             ->withHeaders($headers)->withBody($body,'application/json')
             ->post('https://t.wisonenerge.com'.$path);
+        if ($action === 'create' && $r->status() === 423) {
+            throw new \App\Exceptions\ApiException('星球云小程序收款暂时关闭，历史订单仍可查询');
+        }
         if (!$r->ok() || $r->json('ok') !== true) throw new \RuntimeException('center HTTP '.$r->status());
         return $r->json();
     }
 
     private static function centerOrder(string $trade, int $cents): array
     {
-        $result = self::centerPost('create', ['ref'=>$trade,'product'=>'subscription','cents'=>$cents]);
+        $record = Order::where('trade_no', $trade)->first();
+        if (!$record || (int)$record->status !== Order::STATUS_PENDING) {
+            throw new \RuntimeException('Order unavailable');
+        }
+        $sku = $record->plan_id . ':' . $record->period;
+        $result = self::centerPost('create', ['ref'=>$trade,'product'=>'subscription','cents'=>$cents,'sku'=>$sku]);
         if (($result['ref']??null) !== $trade || ($result['product']??null)!=='subscription'
             || ($result['cents']??null)!==$cents || ($result['paid']??true)!==false
             || !preg_match('/^p[a-f0-9]{31}$/D', $result['scene']??'')
@@ -55,8 +63,21 @@ trait XqCenter
     {
         if ($s['until']<=time()+70) throw new \RuntimeException('expired');
         $r=self::centerPost('prepare',['scene'=>$s['center'],'code'=>$code]);
+        if (($r['channel'] ?? '') === 'jsapi_v2') {
+            $p = $r['payment'] ?? [];
+            if (($r['amount'] ?? null) !== number_format($s['amount']/100, 2, '.', '')
+                || ($p['signType'] ?? '') !== 'MD5'
+                || !preg_match('/^[A-F0-9]{32}$/D', $p['paySign'] ?? '')
+                || !preg_match('/^prepay_id=[a-zA-Z0-9_-]{1,64}$/D', $p['package'] ?? '')
+                || !preg_match('/^[0-9]{10}$/D', $p['timeStamp'] ?? '')
+                || !preg_match('/^[a-f0-9]{32}$/D', $p['nonceStr'] ?? '')) {
+                throw new \RuntimeException('center mismatch');
+            }
+            return ['channel' => 'jsapi_v2'] + $p;
+        }
         if (($r['amount']??null)!==number_format($s['amount']/100,2,'.','') ||
-            empty($r['payment']['paySign']) || ($r['payment']['signType']??'')!=='RSA') {
+            ($r['channel']??'')!=='xpay' || ($r['payment']['mode']??'')!=='short_series_goods' ||
+            empty($r['payment']['paySig']) || empty($r['payment']['signature']) || empty($r['payment']['signData'])) {
             throw new \RuntimeException('center mismatch');
         }
         return $r['payment'];
@@ -79,17 +100,21 @@ trait XqCenter
             if (($d['event']??'')!=='paid' || ($d['app']??'')!=='xingqiuyun'
                 || ($d['type']??'')!=='xboard' || ($d['product']??'')!=='subscription'
                 || !preg_match('/^[0-9a-f]{32}$/D',$d['id']??'')
-                || !preg_match('/^[0-9]{1,32}$/D',$d['transaction']??'')
+                || !preg_match(($d['channel'] ?? '') === 'xpay' ? '/^[a-zA-Z0-9_.-]{1,64}$/D' : '/^[0-9]{1,32}$/D', $d['transaction'] ?? '')
                 || !is_string($d['ref']??null) || !is_int($d['cents']??null) || $d['cents']<1) return false;
             $o=Order::where('trade_no',$d['ref'])->first();
             if (!$o || (string)$o->trade_no!==$d['ref'] || (int)$o->payment_id!==$id
                 || self::amount($o)!==$d['cents']) return false;
+            $tracked = in_array($d['channel'] ?? '', ['xpay', 'jsapi_v2'], true);
+            if ($tracked && ($d['sku'] ?? '') !== ($o->plan_id . ':' . $o->period)) return false;
+            // First delivery triggers paid(); acknowledge only after a fresh read confirms fulfilment.
+            $ack = $tracked && (int)$o->status === Order::STATUS_PENDING ? null : $d['id'];
             if ((int)$o->status!==Order::STATUS_PENDING &&
                 (!in_array((int)$o->status,[Order::STATUS_COMPLETED,Order::STATUS_DISCOUNTED],true)
                 || (string)$o->callback_no!==$d['transaction'])) return false;
             if (!Cache::add('xqmini:center:nonce:'.$nonce,1,610)) return false;
             return ['trade_no'=>$d['ref'],'callback_no'=>$d['transaction'],
-                'custom_result'=>response()->json(['ack'=>$d['id']])];
+                'custom_result'=>response()->json($ack === null ? ['pending' => $d['id']] : ['ack' => $ack])];
         } catch (\Throwable $e) { return false; }
     }
 }

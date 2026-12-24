@@ -53,7 +53,12 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         $product = $this->getConfig('product');
         $time = (string)time();
         $nonce = bin2hex(random_bytes(16));
-        $body = json_encode(compact('ref', 'product', 'cents'), JSON_THROW_ON_ERROR);
+        $record = Order::where('trade_no', $ref)->first();
+        if (!$record || (int)$record->status !== Order::STATUS_PENDING) {
+            throw new \RuntimeException('Order unavailable');
+        }
+        $sku = $record->plan_id . ':' . $record->period;
+        $body = json_encode(compact('ref', 'product', 'cents', 'sku'), JSON_THROW_ON_ERROR);
         $signature = $this->mac('DUIXIAO_REQUEST_KEY', ['POST', $path, self::APP, $time, $nonce, $body]);
         $result = Http::timeout(8)->withoutRedirecting()->withHeaders([
             'X-App' => self::APP, 'X-Time' => $time, 'X-Nonce' => $nonce, 'X-Signature' => $signature,
@@ -84,18 +89,22 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         if (($d['event'] ?? '') !== 'paid' || ($d['app'] ?? '') !== self::APP
             || ($d['product'] ?? '') !== $this->getConfig('product') || ($d['type'] ?? '') !== 'xboard'
             || !preg_match('/^[0-9a-f]{32}$/D', $d['id'] ?? '')
-            || !preg_match('/^[0-9]{1,32}$/D', $d['transaction'] ?? '')
+            || !preg_match(($d['channel'] ?? '') === 'xpay' ? '/^[a-zA-Z0-9_.-]{1,64}$/D' : '/^[0-9]{1,32}$/D', $d['transaction'] ?? '')
             || !is_string($d['ref'] ?? null) || !is_int($d['cents'] ?? null) || $d['cents'] < 1) return false;
         $order = Order::where('trade_no', $d['ref'])->first();
         if (!$order || (string)$order->trade_no !== $d['ref']
             || (int)$order->payment_id !== (int)$this->getConfig('id')
             || (int)$order->total_amount + (int)$order->handling_amount !== $d['cents']) return false;
+        $tracked = in_array($d['channel'] ?? '', ['xpay', 'jsapi_v2'], true);
+        if ($tracked && ($d['sku'] ?? '') !== ($order->plan_id . ':' . $order->period)) return false;
+        // First delivery triggers paid(); acknowledge only after a fresh read confirms fulfilment.
+        $ack = $tracked && (int)$order->status === Order::STATUS_PENDING ? null : $d['id'];
         if ((int)$order->status !== Order::STATUS_PENDING &&
             (!in_array((int)$order->status, [Order::STATUS_COMPLETED, Order::STATUS_DISCOUNTED], true)
              || (string)$order->callback_no !== $d['transaction'])) return false;
         if (!Cache::add('duixiao:nonce:' . $nonce, 1, 610)) return false;
         // XBoard locks the order and opens the subscription in its normal paid() flow.
         return ['trade_no' => $d['ref'], 'callback_no' => $d['transaction'],
-                'custom_result' => response()->json(['ack' => $d['id']])];
+                'custom_result' => response()->json($ack === null ? ['pending' => $d['id']] : ['ack' => $ack])];
     }
 }

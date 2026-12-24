@@ -1,3 +1,4 @@
+import { isVirtual, verifyVirtual } from './xpay.mjs';
 import { now, requireThat as check } from './wechat.mjs';
 
 export function initRefunds(center) {
@@ -35,7 +36,10 @@ export function balance(center, o) {
   const refunds = center.db
     .prepare('SELECT id,cents,state,created,detail FROM refunds WHERE orderId=? ORDER BY rowid DESC')
     .all(o.id);
-  const refunded = refunds.reduce((n, r) => n + (r.state === 'SUCCESS' ? r.cents : 0), 0);
+  const refunded = Math.max(
+    o.cents - (o.leftFee ?? o.cents),
+    refunds.reduce((n, r) => n + (r.state === 'SUCCESS' ? r.cents : 0), 0),
+  );
   const reserved = refunds.reduce(
     (n, r) => n + (!['SUCCESS', 'CLOSED', 'FAILED'].includes(r.state) ? r.cents : 0),
     0,
@@ -43,7 +47,10 @@ export function balance(center, o) {
   return { refunds, refunded, reserved, available: o.tx ? Math.max(0, o.cents - refunded - reserved) : 0 };
 }
 
-export function applyRefund(center, { app, actor, order, refundId, cents, remaining, superAdmin, merchant, refundVerified }) {
+export function applyRefund(
+  center,
+  { app, actor, order, refundId, cents, remaining, superAdmin, merchant, refundVerified },
+) {
   check(Number.isSafeInteger(actor) && actor > 0, 403);
   check(typeof refundId === 'string' && /^[a-f0-9]{32}$/.test(refundId) && typeof order === 'string');
   check(Number.isSafeInteger(cents) && cents > 0 && Number.isSafeInteger(remaining), 400);
@@ -60,7 +67,7 @@ export function applyRefund(center, { app, actor, order, refundId, cents, remain
       app,
       order,
     );
-    check(o, 409);
+    check(o && (!isVirtual(o) || (o.platform === 0 && o.xenv === 0 && o.delivered)), 409);
     const prior = center.get('SELECT * FROM refunds WHERE id=?', refundId);
     if (prior) check(prior.orderId === order && prior.actor === actor && prior.cents === cents, 409);
     else {
@@ -113,7 +120,53 @@ export async function processRefund(center) {
   }
   let stage = r.state;
   try {
-    const config = center.config();
+    const config = isVirtual(o) ? center.config(o.version) : center.config();
+    if (isVirtual(o)) {
+      check(o.xenv === 0 && o.platform === 0 && o.delivered, 409);
+      if (stage === 'QUEUED') {
+        const paid = await center.xpay.query(config, o);
+        check(
+          verifyVirtual(o, paid) &&
+            paid.order_type === 0 &&
+            Number.isSafeInteger(paid.left_fee) &&
+            paid.left_fee <= o.cents &&
+            paid.left_fee >= r.cents,
+          409,
+        );
+        if (
+          !center.run(
+            "UPDATE refunds SET state='VERIFYING' WHERE id=? AND attempts=? AND state='QUEUED'",
+            r.id,
+            r.attempts,
+          ).changes
+        )
+          return true;
+        stage = 'VERIFYING';
+        const reply = await center.xpay.refund(config, o, r, paid.left_fee);
+        check(
+          reply.refund_order_id === r.id &&
+            reply.pay_order_id === o.id &&
+            reply.pay_wx_order_id === o.tx &&
+            reply.refund_wx_order_id,
+          409,
+        );
+        save('PROCESSING', null, reply.refund_wx_order_id);
+      } else {
+        const d = await center.xpay.query(config, o, r.id);
+        check(
+          d.order_id === r.id &&
+            d.env_type === 1 &&
+            d.order_type === 1 &&
+            d.refund_fee === r.cents &&
+            d.wx_order_id &&
+            (!r.remote || d.wx_order_id === r.remote) &&
+            d.biz_meta === o.id,
+          409,
+        );
+        save(d.status === 8 ? 'SUCCESS' : d.status === 7 ? 'FAILED' : 'PROCESSING', null, d.wx_order_id);
+      }
+      return true;
+    }
     let result;
     if (stage === 'QUEUED') {
       const tx = await center.gateway.query(config, o);

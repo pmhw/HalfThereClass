@@ -2,31 +2,81 @@
   <section class="collections" :aria-busy="busy">
     <header class="page-head">
       <div>
-        <h1>支付中心</h1>
-        <p>自有业务共用微信商户号，订单与商品按业务商户区分。</p>
+        <h1>{{ heading[0] }}</h1>
+        <p>{{ heading[1] }}</p>
       </div>
       <button class="btn" :disabled="busy" @click="load()">{{ busy ? '处理中…' : '刷新' }}</button>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status" class="good">{{ notice }}</p>
-    <PaymentSetup v-if="data && !data.scoped" :info="data" :busy="busy" :run="load" :error="error" />
-    <template v-if="app">
+    <PaymentSetup
+      v-if="data && !data.scoped && !orders"
+      :settings="settings"
+      :info="data"
+      :busy="busy"
+      :run="load"
+      :error="error"
+    />
+    <p v-if="data && !app && orders">暂无业务商户，请先在商户管理中接入。</p>
+    <template v-if="app && !settings">
       <article class="card row">
         <label
           >业务商户
           <select :value="app.id" :disabled="busy" @change="load({ app: $event.target.value, offset: 0 })">
             <option v-for="a in data.apps" :key="a.id" :value="a.id">
-              {{ a.name || a.id }} · {{ a.id }}
+              {{ a.name || a.id }} ·
+              {{ a.useV2 ? 'V2 JSAPI' : a.id === 'xingqiuyun' ? '虚拟支付' : 'V3 JSAPI' }}
             </option>
           </select>
         </label>
-        <strong :class="app.enabled ? 'good' : 'warn'">{{ app.enabled ? '收款中' : '已停用' }}</strong>
-        <span>配置 v{{ data.version }}</span>
-        <button v-if="!data.scoped" class="btn" :disabled="busy || data.configured === false" @click="toggle">
-          {{ app.enabled ? '停用' : '启用' }}收款
-        </button>
+        <template v-if="orders">
+          <label
+            >月份 <input type="month" :value="data.month" :disabled="busy" @change="changeMonth($event)"
+          /></label>
+          <button
+            type="button"
+            class="btn"
+            :disabled="busy || !data.month"
+            @click="load({ month: '', offset: 0 })"
+          >
+            全部月份
+          </button>
+        </template>
+        <template v-if="merchants">
+          <strong :class="app.enabled ? 'good' : 'warn'">{{ app.enabled ? '收款中' : '已停用' }}</strong>
+          <span>配置 v{{ data.version }}</span>
+          <button
+            v-if="data.manage"
+            class="btn"
+            :aria-pressed="app.useV2"
+            :disabled="busy || (!app.useV2 && !data.v2Ready)"
+            @click="toggleV2"
+          >
+            {{ app.useV2 ? '关闭' : '开启' }} V2 JSAPI
+          </button>
+          <button
+            v-if="!data.scoped"
+            class="btn"
+            :disabled="
+              busy ||
+              (!app.enabled && (app.id === 'xingqiuyun' && !app.useV2 ? !data.xpayReady : !data.configured))
+            "
+            @click="toggle"
+          >
+            {{ app.enabled ? '停用' : '启用' }}收款
+          </button>
+        </template>
       </article>
-      <details v-if="data.manage" class="card owners">
+      <VirtualPaymentSetup
+        v-if="merchants && app.id === 'xingqiuyun' && !app.useV2 && data.manage && data.xpay"
+        :key="app.id"
+        :config="data.xpay"
+        :busy="busy"
+        :error="error"
+        :run="load"
+        @saved="notice = '虚拟支付配置已保存'"
+      />
+      <details v-if="merchants && data.manage" class="card owners">
         <summary>
           退款账号 ·
           {{
@@ -54,6 +104,7 @@
         >
       </details>
       <RefundDialog
+        v-if="orders"
         ref="refund"
         :require-pin="data.manage"
         :merchant="app.name || app.id"
@@ -62,20 +113,23 @@
         :error="error"
         @submitted="onSubmitted"
       />
-      <div class="kpi-grid">
+      <p v-if="orders" class="basis">
+        按北京时间统计，已付款订单按支付月归属，未付款订单按下单月归属。成功退款从原支付月扣除。
+      </p>
+      <div v-if="orders" class="kpi-grid">
         <article v-for="[title, value] in metrics" :key="title" class="card kpi">
           <div class="label">{{ title }}</div>
           <div class="value">{{ value }}</div>
         </article>
       </div>
       <article class="card">
-        <div class="row">
+        <div v-if="merchants" class="row">
           <button
-            v-for="(label, i) in data.scoped ? tabs.slice(0, 1) : tabs"
+            v-for="(label, i) in tabs"
             :key="label"
             class="btn"
-            :aria-pressed="tab === i"
-            @click="tab = i"
+            :aria-pressed="tab === i + 1"
+            @click="tab = i + 1"
           >
             {{ label }}
           </button>
@@ -99,12 +153,21 @@
                 <td>
                   {{ o.ref }}<small>{{ o.id }} · v{{ o.version }}</small>
                 </td>
-                <td>{{ o.name }}</td>
+                <td>
+                  {{ o.name
+                  }}<small v-if="o.channel === 'xpay'">{{
+                    o.xenv ? '沙箱测试' : o.platform === 7 ? '虚拟支付 · Apple' : '虚拟支付'
+                  }}</small>
+                  <small v-else>{{ o.channel === 'jsapi_v2' ? 'V2 JSAPI' : 'V3 JSAPI' }}</small>
+                </td>
                 <td class="num">{{ money(o.cents) }}</td>
                 <td>
                   <template v-if="o.paid">
+                    <span v-if="o.platform === 7">由用户向 Apple 申请退款</span>
+                    <span v-else-if="o.xenv">沙箱测试</span>
+                    <span v-else-if="o.channel === 'xpay' && !o.delivered">待核对发货</span>
                     <button
-                      v-if="data.canRefund && o.available && !o.reserved"
+                      v-else-if="data.canRefund && o.available && !o.reserved"
                       type="button"
                       class="btn"
                       :disabled="busy"
@@ -116,7 +179,9 @@
                       >{{ refundStates[o.refunds[0].state] }} {{ money(o.reserved) }}</span
                     >
                     <span v-else-if="o.available === 0">已全额退款</span>
-                    <small v-if="o.available > 0">可退 {{ money(o.available) }}</small>
+                    <small v-if="o.available > 0 && o.platform !== 7 && !o.xenv"
+                      >可退 {{ money(o.available) }}</small
+                    >
                     <details v-if="o.refunds?.length" class="records">
                       <summary>
                         {{ o.refunded ? '已退 ' + money(o.refunded) : refundStates[o.refunds[0].state] }} ·
@@ -130,36 +195,46 @@
                     </details> </template
                   ><span v-else>—</span>
                 </td>
-                <td :class="{ good: o.paid }">
-                  {{ o.paid ? '已支付' : o.expires * 1000 <= Date.now() ? '支付码过期' : '待支付' }}
+                <td>
+                  <span class="pay-state" :class="state(o)">{{ state(o) }}</span>
                 </td>
                 <td>{{ time(o.paid) }}</td>
                 <td>
-                  <template v-if="o.paid && !o.delivered && !o.delivery"
+                  <template v-if="o.paid && !o.xenv && !o.delivered && !o.delivery"
                     ><span v-if="data.scoped">通知失败</span
                     ><button v-else class="btn warn" :disabled="busy" @click="retry(o)">
                       失败 · 重试
                     </button></template
-                  >{{ !o.paid ? '—' : o.delivered ? '已送达' : o.delivery ? '等待通知' : '' }}
+                  >{{
+                    !o.paid
+                      ? '—'
+                      : o.xenv
+                        ? '不发货'
+                        : o.provide
+                          ? '待微信确认'
+                          : o.delivered
+                            ? '已送达'
+                            : o.delivery
+                              ? '等待通知'
+                              : ''
+                  }}
                 </td>
               </tr>
             </tbody>
           </table>
-          <p v-if="!data.orders.length">该商户暂无订单</p>
+          <p v-if="!data.orders.length">{{ data.month || '该商户' }} 暂无订单</p>
         </div>
-        <div v-if="tab === 0 && data.stats.total > 25" class="row">
-          <button class="btn" :disabled="busy || !data.offset" @click="load({ offset: data.offset - 25 })">
-            上一页
-          </button>
-          第 {{ data.offset / 25 + 1 }} 页
-          <button
-            class="btn"
-            :disabled="busy || data.offset + 25 >= data.stats.total"
-            @click="load({ offset: data.offset + 25 })"
-          >
-            下一页
-          </button>
-        </div>
+        <Pager
+          v-if="orders"
+          :busy="busy"
+          :total="data.stats.total"
+          :page-size="data.pageSize"
+          :page="1 + Math.floor(data.offset / data.pageSize)"
+          :total-pages="Math.max(1, Math.ceil(data.stats.total / data.pageSize))"
+          :sizes="[10, 25, 50]"
+          @change="load({ offset: ($event - 1) * data.pageSize })"
+          @size="load({ offset: 0, pageSize: $event })"
+        />
         <div v-if="tab === 1" class="scroll" tabindex="0" role="region" aria-label="商品">
           <table>
             <thead>
@@ -206,9 +281,15 @@
           </table>
         </div>
       </article>
-      <p v-if="!data.scoped">停用后将停止发起新支付，已付款订单继续通知。</p>
+      <p v-if="merchants">停用后将停止发起新支付，已付款订单继续通知。</p>
     </template>
-    <dialog ref="dialog" @close="draft = null" aria-labelledby="edit-title" @cancel.prevent="close">
+    <dialog
+      v-if="merchants"
+      ref="dialog"
+      @close="draft = null"
+      aria-labelledby="edit-title"
+      @cancel.prevent="close"
+    >
       <form v-if="draft && app" @submit.prevent="save">
         <h2 id="edit-title">{{ editing ? '编辑' : '新增' }}商品 · {{ app.name || app.id }}</h2>
         <label>商品名称<input v-model.trim="draft.name" autofocus required maxlength="40" /></label>
@@ -245,13 +326,27 @@
 </template>
 <script setup>
 import { computed, ref, onMounted, nextTick } from 'vue';
+import VirtualPaymentSetup from '../components/VirtualPaymentSetup.vue';
 import RefundDialog from '../components/RefundDialog.vue';
 import PaymentSetup from '../components/PaymentSetup.vue';
 import { api } from '../api';
+import Pager from '../components/Pager.vue';
+const props = defineProps({ section: { type: String, default: 'orders' } });
+const orders = computed(() => props.section === 'orders');
+const settings = computed(() => props.section === 'settings');
+const merchants = computed(() => props.section === 'merchants');
+const heading = computed(
+  () =>
+    ({
+      orders: ['订单中心', '按商户查看支付、退款和通知状态。'],
+      settings: ['支付配置', '管理共用的微信收款账户和支付凭据。'],
+      merchants: ['商户管理', '管理业务接入、支付渠道、商品和退款账号。'],
+    })[props.section],
+);
 const data = ref(),
   busy = ref(false),
   error = ref(''),
-  tab = ref(0),
+  tab = ref(merchants.value ? 1 : 0),
   dialog = ref(),
   draft = ref(),
   editing = ref(false);
@@ -282,16 +377,17 @@ async function bind(event) {
     : '解除该商户的退款账号绑定？';
   if (confirm(msg)) await load({ action: 'bindOwner', owner, previous: data.value.owner });
 }
-const tabs = ['收款订单', '商品管理', '中心日志（全部商户）'];
+const tabs = ['商品管理', '中心日志（全部商户）'];
 const app = computed(() => data.value?.apps?.find((a) => a.id === data.value.selected));
 const money = (c) => '¥' + (c / 100).toFixed(2);
-const time = (t) => (t ? new Date(t * 1000).toLocaleString('zh-CN', { hour12: false }) : '—');
+const time = (t) =>
+  t ? new Date(t * 1000).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' }) : '—';
 const metrics = computed(() => {
   const s = data.value.stats;
   return [
-    ['已支付订单金额', money(s.cents)],
+    ['实收金额（已扣退款）', money(s.cents)],
     ['订单总数', s.total],
-    ['已支付', s.paid],
+    ['实收订单数', s.paid],
     ['通知未送达', s.pending || 0],
   ];
 });
@@ -305,6 +401,8 @@ async function load(params = {}) {
       action: 'list',
       app: app.value?.id,
       offset: data.value?.offset || 0,
+      month: data.value?.month || '',
+      pageSize: data.value?.pageSize || 10,
       version: data.value?.version,
       ...params,
     });
@@ -316,6 +414,31 @@ async function load(params = {}) {
   } finally {
     busy.value = false;
   }
+}
+async function changeMonth(event) {
+  const input = event.target;
+  const month = input.value;
+  if (!input.validity.valid || (month && !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month))) return;
+  if (!(await load({ month, offset: 0 }))) input.value = data.value.month || '';
+}
+function state(o) {
+  if (!o.paid) return o.expires * 1000 <= Date.now() ? '支付码过期' : '待支付';
+  if (o.xenv) return '模拟支付';
+  if (o.refunded >= o.cents) return '已退款';
+  if (o.reserved) return o.refunds?.some((r) => r.state === 'ABNORMAL') ? '退款异常' : '退款中';
+  return o.refunded > 0 ? '部分退款' : '已支付';
+}
+async function toggleV2() {
+  const a = app.value;
+  const target = a.useV2 ? (a.id === 'xingqiuyun' ? '虚拟支付' : 'V3 JSAPI') : 'V2 JSAPI';
+  if (
+    !confirm(
+      '将「' + (a.name || a.id) + '」的新订单切换到 ' + target + '？其他商户、历史订单和收款启停状态不变。',
+    )
+  )
+    return;
+  if (await load({ action: 'merchantV2', app: a.id, enabled: !a.useV2 }))
+    notice.value = (a.name || a.id) + ' · 新订单使用 ' + target + (a.enabled ? '' : '，收款仍已停用');
 }
 function toggle() {
   const a = app.value;
@@ -474,6 +597,11 @@ select {
   max-width: 52vw;
 }
 @media (max-width: 750px) {
+  :deep(.pager) {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 0;
+  }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -485,5 +613,49 @@ select {
   .row {
     gap: 8px;
   }
+}
+.basis {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.pay-state {
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.已支付 {
+  background: #dcfce7;
+  color: #166534;
+}
+.已退款 {
+  background: #ffe4e6;
+  color: #9f1239;
+}
+.部分退款 {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+.退款中 {
+  background: #ffedd5;
+  color: #9a3412;
+}
+.退款异常 {
+  background: #991b1b;
+  color: white;
+}
+.支付码过期 {
+  background: #f1f5f9;
+  color: #475569;
+}
+.待支付 {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.模拟支付 {
+  background: #cffafe;
+  color: #155e75;
 }
 </style>

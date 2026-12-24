@@ -1,24 +1,30 @@
 <template>
   <article class="card setup">
     <div class="bar">
-      <div>
+      <div v-if="settings">
         <h2>
           微信收款账户
           <span :class="{ ready: info.configured }">{{ info.configured ? '已配置' : '待配置' }}</span>
         </h2>
         <p>小程序 {{ info.appid }} {{ info.mchid ? ' · 商户号 ' + info.mchid : '' }}</p>
       </div>
-      <button v-if="info.manage" class="btn" :disabled="busy" @click="open('wechat')">
-        {{ info.configured ? '更新微信凭据' : '配置微信收款' }}
+      <h2 v-else>商户接入</h2>
+      <button v-if="settings && info.manage" class="btn" :disabled="busy" @click="open('wechat')">
+        微信收款配置
       </button>
-      <button v-if="info.manage" class="btn primary" :disabled="busy" @click="open('add')">新增商户</button>
+      <button v-if="!settings && info.manage" class="btn primary" :disabled="busy" @click="open('add')">
+        新增商户
+      </button>
     </div>
-    <div v-if="!info.apps?.length" class="guide">
+    <p v-if="settings && info.manage">
+      V2 JSAPI · {{ info.v2Ready ? '凭据已配置，可按商户开启' : '待配置密钥和出口 IPv4' }}
+    </p>
+    <div v-if="!settings && !info.apps?.length" class="guide">
       <h3>接入第一个业务商户</h3>
       <p>先登记业务名称和通知地址，保存两把接口密钥。业务端完成对接后，上架商品并启用收款。</p>
       <p v-if="!info.manage">商户接入和微信收款配置由超级管理员操作。</p>
     </div>
-    <div class="bar links">
+    <div v-if="!settings" class="bar links">
       <button
         v-if="info.manage && !info.apps?.some((a) => a.id === 'xingqiuyun')"
         class="btn"
@@ -40,7 +46,7 @@
         重置商户密钥
       </button>
     </div>
-    <p v-if="info.callback" class="path">当前商户通知地址　{{ info.callback }}</p>
+    <p v-if="!settings && info.callback" class="path">当前商户通知地址　{{ info.callback }}</p>
     <dialog
       ref="modal"
       :class="{ documentation: mode === 'docs' }"
@@ -75,31 +81,75 @@
         </template>
         <PaymentGuide v-else-if="mode === 'docs'" :star="info.selected === 'xingqiuyun'" />
         <template v-else-if="mode === 'wechat'">
-          <p>
-            小程序 {{ info.appid }} · 微信支付公钥模式。{{
-              info.configured ? '只填写需要轮换的字段。已有订单保留历史配置。' : '首次配置请填写全部字段。'
-            }}保存后不回显密钥。
-          </p>
+          <div class="summary">
+            <strong>当前配置 · v{{ info.version }}</strong>
+            <dl>
+              <dt>小程序 AppID</dt>
+              <dd>{{ info.appid }}</dd>
+              <dt>微信商户号</dt>
+              <dd>{{ info.preview?.mchid || '未配置' }}</dd>
+              <dt>证书序列号</dt>
+              <dd>{{ info.preview?.serial || '未配置' }}</dd>
+              <dt>支付公钥 ID</dt>
+              <dd>{{ info.preview?.platformId || '未配置' }}</dd>
+            </dl>
+          </div>
+          <strong>V2 JSAPI · {{ info.v2Ready ? '已配置' : '待配置' }}</strong>
+          <p>所有商户共用此凭据。保存后，在业务商户旁单独开启 V2。</p>
           <label
-            v-for="[key, label] of fields.filter(([key]) => !info.configured || key !== 'mchid')"
-            :key="key"
-            >{{ label }}
-            <textarea
-              v-if="key.endsWith('Key')"
-              class="pem"
-              :required="!info.configured"
-              v-model.trim="form[key]"
-              rows="3"
-              spellcheck="false"
-            ></textarea>
+            >API v2 密钥
             <input
-              v-else
-              :type="['apiV3', 'appSecret'].includes(key) ? 'password' : 'text'"
+              v-model.trim="form.apiV2"
+              type="password"
               autocomplete="new-password"
-              :required="!info.configured"
-              v-model.trim="form[key]"
+              :placeholder="info.hasV2Key ? '已配置 · 留空保留原密钥' : '32 位字母或数字'"
+              :required="!!form.v2Ip && !info.hasV2Key"
+              pattern="[A-Za-z0-9]{32}"
             />
           </label>
+          <label
+            >支付服务器出口 IPv4
+            <input
+              v-model.trim="form.v2Ip"
+              :required="!!form.apiV2 || !!info.hasV2Key"
+              placeholder="例如 192.0.2.10"
+              autocomplete="off"
+            />
+          </label>
+          <details :open="!info.configured">
+            <summary>
+              微信账户与 V3 凭据 · {{ info.configured ? '已配置，展开修改' : '首次接入必填' }}
+            </summary>
+            <p>V3 凭据用于退款及历史订单。密钥和私钥仅显示状态，留空保留原值。</p>
+            <label
+              v-for="[key, label] of fields.filter(([key]) => !info.configured || key !== 'mchid')"
+              :key="key"
+              >{{ label }}
+              <textarea
+                v-if="key.endsWith('Key')"
+                class="pem"
+                :required="!info.configured"
+                v-model.trim="form[key]"
+                rows="3"
+                :placeholder="info.preview?.[key] ? '已配置 · 留空保留' : '未配置'"
+                spellcheck="false"
+              ></textarea>
+              <input
+                v-else
+                :placeholder="
+                  info.preview?.[key]
+                    ? typeof info.preview[key] === 'string'
+                      ? info.preview[key]
+                      : '已配置 · 留空保留'
+                    : '未配置'
+                "
+                :type="['apiV3', 'appSecret'].includes(key) ? 'password' : 'text'"
+                autocomplete="new-password"
+                :required="!info.configured"
+                v-model.trim="form[key]"
+              />
+            </label>
+          </details>
         </template>
         <template v-else-if="mode === 'rotate'">
           <p>
@@ -157,7 +207,7 @@
 import { ref, computed, nextTick } from 'vue';
 import PaymentGuide from './PaymentGuide.vue';
 import { openStarPayment } from '../xqmini';
-const props = defineProps({ info: Object, busy: Boolean, run: Function, error: String });
+const props = defineProps({ settings: Boolean, info: Object, busy: Boolean, run: Function, error: String });
 const fields = [
   ['mchid', '微信商户号'],
   ['serial', '商户 API 证书序列号'],
@@ -197,6 +247,7 @@ async function open(which) {
   clear();
   mode.value = which;
   form.value = which === 'star' ? { name: '星球云', app: 'xingqiuyun' } : {};
+  if (which === 'wechat') form.value = { v2Ip: props.info.v2Ip || '' };
   initial = JSON.stringify(form.value);
   await nextTick();
   modal.value.showModal();
@@ -210,6 +261,7 @@ async function submit() {
   if (props.busy || issued.value || mode.value === 'docs') return;
   problem.value = '';
   const action = mode.value === 'star' ? 'add' : mode.value;
+
   const params = action === 'wechat' ? { wechat: form.value } : form.value;
   const result = await props.run({ action, ...params, offset: 0 });
   if (!result) {
@@ -312,5 +364,58 @@ form .bar {
 }
 [role='alert'] {
   color: #a5361e;
+}
+.summary {
+  background: var(--primary-soft);
+  padding: 14px;
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 14px;
+  font-size: 14px;
+  margin: 12px 0 0;
+}
+dt {
+  color: var(--muted);
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: monospace;
+}
+details {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 6px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+details label {
+  margin-top: 14px;
+}
+dialog,
+input,
+textarea {
+  box-sizing: border-box;
+}
+form {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 540px) {
+  dialog {
+    padding: 16px;
+  }
+  dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  dd {
+    margin-bottom: 5px;
+  }
 }
 </style>

@@ -1,3 +1,5 @@
+import { validateV2, decodeV2 } from './v2.mjs';
+import { STAR, initXpay, settings, isVirtual, xpay, prepareVirtual, reconcile } from './xpay.mjs';
 import { initRefunds } from './refunds.mjs';
 import { postNotification } from './onboarding.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -20,13 +22,15 @@ export function mac(key, ...fields) {
     .digest('hex');
 }
 function validate(c) {
+  validateV2(c);
   if (c.mchid) {
     check(/^\d{6,20}$/.test(c.mchid) && /^wx[a-zA-Z0-9]{16}$/.test(c.appid) && label(c.appSecret));
     check(/^https:\/\//.test(c.origin) && new URL(c.origin).origin === c.origin);
     check(Buffer.byteLength(c.apiV3) === 32 && /^[A-Fa-f0-9]+$/.test(c.serial) && valid(c.platformId));
     for (const key of [createPrivateKey(c.privateKey), createPublicKey(c.platformKey)])
       check(key.asymmetricKeyType === 'rsa' && key.asymmetricKeyDetails.modulusLength >= 2048);
-  } else check(c.apps.every((a) => a.enabled === false));
+  } else
+    check(c.apps.every((a) => !a.enabled || (a.id === STAR && settings(c) && label(settings(c).appSecret))));
   const keys = new Set();
   check(Array.isArray(c.apps));
   for (const a of c.apps) {
@@ -82,6 +86,8 @@ export class Center {
    CREATE INDEX IF NOT EXISTS deliveries ON orders(delivery);
   `);
     initRefunds(this);
+    initXpay(this);
+    this.xpay = xpay;
   }
   run(sql, ...args) {
     return this.db.prepare(sql).run(...args);
@@ -101,7 +107,11 @@ export class Center {
     const d = createDecipheriv('aes-256-gcm', this.key, r.iv);
     d.setAAD(Buffer.from(String(r.version)));
     d.setAuthTag(r.tag);
-    return { ...JSON.parse(Buffer.concat([d.update(r.data), d.final()]).toString()), version: r.version };
+    const config = JSON.parse(Buffer.concat([d.update(r.data), d.final()]).toString());
+    // Materialize the old global setting only for apps present in this snapshot.
+    for (const app of config.apps) app.useV2 ??= !!config.useV2;
+    delete config.useV2;
+    return { ...config, version: r.version };
   }
   configure(c) {
     validate(c);
@@ -136,7 +146,7 @@ export class Center {
       sig = headers.get('x-signature');
     const a = c.apps.find((x) => x.id === id);
     check(
-      a?.enabled &&
+      (a?.enabled || a?.id === STAR) &&
         fresh(t) &&
         /^[a-f0-9]{32}$/.test(n) &&
         /^[a-f0-9]{64}$/.test(sig) &&
@@ -145,37 +155,51 @@ export class Center {
     );
     this.run('DELETE FROM seen WHERE t<?', now() - 300);
     check(this.run('INSERT OR IGNORE INTO seen VALUES(?,?,?)', id, n, Number(t)).changes, 409);
-    const { ref, product, cents } = JSON.parse(raw);
+    const { ref, product, cents, sku } = JSON.parse(raw);
     check(valid(ref));
     if (path === '/api/pay-center/create') {
+      check(a.enabled, 423);
       const p = a.products.find((x) => x.id === product && x.enabled);
       check(p, 404);
       // XBoard determines the payable amount after coupons, credit and handling fees.
       const dynamic = id === 'xingqiuyun' && p.type === 'xboard';
       if (dynamic) check(Number.isSafeInteger(cents) && cents > 0 && cents <= p.cents, 422);
       else if (cents !== undefined) check(cents === p.cents, 422);
+      const virtual = id === STAR && !a.useV2;
+      if (id === STAR && a.useV2)
+        check(dynamic && typeof sku === 'string' && /^[1-9]\d{0,14}:[A-Za-z0-9_-]{1,48}$/.test(sku), 422);
+      const x = settings(c);
+      const item = virtual && x?.goods.find((g) => g.sku === sku);
+      if (virtual) {
+        check(dynamic && x?.enabled && item && cents <= item.price, 422);
+        check(x.env === 0 || process.env.PAY_CENTER_XPAY_SANDBOX === '1', 403);
+      }
       this.run(
-        `INSERT INTO orders(id,scene,app,ref,product,name,type,cents,version,expires)
-    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(app,ref) DO NOTHING`,
+        `INSERT INTO orders(id,scene,app,ref,product,name,type,cents,version,expires,channel,sku,xenv)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(app,ref) DO NOTHING`,
         nonce(),
         'p' + nonce().slice(1),
         id,
         ref,
         p.id,
-        p.name,
+        virtual ? item.name : p.name,
         p.type,
         dynamic ? cents : p.cents,
         c.version,
         now() + 600,
+        a.useV2 ? 'jsapi_v2' : virtual ? 'xpay' : 'jsapi',
+        id === STAR ? sku : null,
+        virtual ? x.env : null,
       );
     }
     const o = this.get('SELECT * FROM orders WHERE app=? AND ref=?', id, ref);
     check(o, 404);
     if (path.endsWith('/create'))
-      check(o.product === product && (id !== 'xingqiuyun' || o.cents === cents), 409);
+      check(o.product === product && (id !== 'xingqiuyun' || (o.cents === cents && o.sku === sku)), 409);
     this.log(path.endsWith('/create') ? 'order.create' : 'order.query', o.id);
     return {
       id: o.id,
+      channel: o.channel,
       ref,
       product: o.product,
       cents: o.cents,
@@ -191,29 +215,44 @@ export class Center {
     const o = this.get('SELECT * FROM orders WHERE scene=?', scene);
     check(o, 404);
     check(o.tx || o.expires > now(), 410);
-    const result = { name: o.name, amount: (o.cents / 100).toFixed(2), paid: !!o.tx };
+    const result = {
+      channel: o.channel,
+      sandbox: o.xenv === 1,
+      name: o.name,
+      amount: (o.cents / 100).toFixed(2),
+      paid: !!o.tx,
+    };
     if (!prepare) return result;
     check(!o.tx, 409);
     check(typeof code === 'string' && code.length > 0 && code.length <= 256, 422);
     const app = this.config().apps.find((a) => a.id === o.app);
     check(app?.enabled && app.products.some((p) => p.id === o.product && p.enabled), 403);
+    if (isVirtual(o)) {
+      check(o.xenv === 0 || process.env.PAY_CENTER_XPAY_SANDBOX === '1', 403);
+      result.payment = await prepareVirtual(this, o, code);
+      return result;
+    }
+    check(o.app !== STAR || o.channel === 'jsapi_v2', 409);
     this.run('UPDATE orders SET probe=coalesce(probe,?) WHERE id=? AND tx IS NULL', now() + 15, o.id);
     this.log('payment.prepare', o.id);
     result.payment = await this.gateway.prepare(this.config(o.version), o, code);
     check(!this.get('SELECT tx FROM orders WHERE id=?', o.id).tx && now() < o.expires, 409);
     return result;
   }
-  notify(version, headers, raw) {
-    const data = decode(this.config(version), headers, raw);
+  notify(version, headers, raw, v2 = false) {
+    const c = this.config(version);
+    const data = v2 ? decodeV2(c, raw) : decode(c, headers, raw);
     check(typeof data.out_trade_no === 'string');
     const o = this.get('SELECT * FROM orders WHERE id=? AND version=?', data.out_trade_no, version);
     check(o, 404);
+    check(o.channel === (v2 ? 'jsapi_v2' : 'jsapi'), 409);
     this.settle(o, data);
   }
   settle(o, data) {
     const c = this.config(o.version);
     check(
-      data.trade_state === 'SUCCESS' &&
+      !isVirtual(o) &&
+        data.trade_state === 'SUCCESS' &&
         data.trade_type === 'JSAPI' &&
         data.appid === c.appid &&
         data.mchid === c.mchid &&
@@ -240,7 +279,9 @@ export class Center {
       this.config().apps.some((x) => x.id === o.app && x.callback === a.callback),
       403,
     );
+    check(!isVirtual(o) || (o.xenv === 0 && o.leftFee === o.cents), 409);
     const body = JSON.stringify({
+      ...(o.channel === 'jsapi' ? {} : { channel: o.channel, sku: o.sku ?? undefined }),
       event: 'paid',
       id: o.id,
       app: o.app,
@@ -267,8 +308,19 @@ export class Center {
         'x-signature': mac(a.notifySecret, 'paid', o.app, String(o.version), t, n, body),
       },
     });
-    check(response.ok && (await response.json()).ack === o.id, 503);
-    this.run('UPDATE orders SET delivery=NULL,delivered=? WHERE id=?', now(), o.id);
+    check(response.ok, 503);
+    const reply = await response.json();
+    if (isVirtual(o) && reply.pending === o.id && o.tries < 12) {
+      this.run('UPDATE orders SET delivery=? WHERE id=? AND delivered IS NULL', now() + 3, o.id);
+      return;
+    }
+    check(reply.ack === o.id, 503);
+    this.run(
+      'UPDATE orders SET delivery=NULL,delivered=?,provide=? WHERE id=?',
+      now(),
+      isVirtual(o) ? now() + 20 : null,
+      o.id,
+    );
     this.log('delivery.success', o.id);
   }
   async work(kind) {
@@ -285,7 +337,9 @@ export class Center {
     try {
       const c = this.config(o.version);
       if (!query) await this.deliver(o, c);
-      else {
+      else if (isVirtual(o)) {
+        if (!(await reconcile(this, o))) this.retry(o, kind, count);
+      } else {
         const data = await this.gateway.query(c, o);
         if (data.trade_state === 'SUCCESS') this.settle(o, data);
         else if (

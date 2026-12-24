@@ -233,7 +233,7 @@ bash start.sh
 
 域名根路径 \`/\` 不会打开管理后台。手机端教师网页：\`http://服务器IP:3000/m/\`
 
-首次安装会用 \`backend/prisma/init.db\` 初始化 \`dev.db\`。之后数据只保存在服务器，不要把 \`dev.db\` 再提交回 Git。请定期备份 \`backend/prisma/dev.db\`。
+首次安装通过 Prisma 迁移建库。独立支付服务需单独更新。之后数据只保存在服务器，不要把 \`dev.db\` 再提交回 Git。请定期备份 \`backend/prisma/dev.db\`。
 `,
   );
 }
@@ -377,26 +377,20 @@ async function main() {
     filter: (src) => {
       // 本地运行时的库及 WAL/SHM 绝不能进包：覆盖到服务器会把本地页叠进线上库导致损坏
       const name = String(src.replace(/\\/g, '/').split('/').pop());
-      if (name === 'init.db') return true;
+      if (name === 'init.db') return false;
       return !/\.db($|-journal$|-wal$|-shm$)/.test(name);
     },
   });
-  const initDb = join(root, 'backend/prisma/init.db');
-  if (existsSync(initDb)) {
-    copyFileSync(initDb, join(outDir, 'backend/prisma/init.db'));
-  } else if (existsSync(join(root, 'backend/prisma/dev.db'))) {
-    // 没有 init.db 时，用当前本地库做一次初始快照打进发布包（仍不进 Git）
-    copyFileSync(join(root, 'backend/prisma/dev.db'), join(outDir, 'backend/prisma/init.db'));
-  }
   copyFileSync(join(root, 'backend/package.json'), join(outDir, 'backend/package.json'));
   copyFileSync(join(root, 'backend/package-lock.json'), join(outDir, 'backend/package-lock.json'));
   copyFileSync(join(root, 'backend/.env.example'), join(outDir, 'backend/.env.example'));
-  const devKey = join(root, 'backend/dev-impersonate.key');
-  if (existsSync(devKey)) {
-    copyFileSync(devKey, join(outDir, 'backend/dev-impersonate.key'));
-    // 在线更新只会整包替换 backend/dist，密钥放进 dist 才能跟着这次更新生效
-    copyFileSync(devKey, join(outDir, 'backend/dist/dev-impersonate.key'));
+  // Package only the independent service runtime. Never ship local credentials or databases.
+  mkdirSync(join(outDir, 'payment-center'), { recursive: true });
+  for (const name of ['center', 'server', 'wechat', 'v2', 'xpay', 'refunds', 'onboarding']) {
+    copyFileSync(join(root, 'payment-center', name + '.mjs'), join(outDir, 'payment-center', name + '.mjs'));
   }
+  writeFileSync(join(outDir, 'payment-center', 'INSTALL.txt'),
+    '独立支付服务需单独部署到原服务目录并重启 htc-center，保留原环境变量、数据库和密钥。不要覆盖生产配置。');
   const fontDir = join(root, 'backend/assets');
   if (existsSync(fontDir)) {
     cpSync(fontDir, join(outDir, 'backend/dist/assets'), { recursive: true });

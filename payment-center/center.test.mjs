@@ -308,12 +308,25 @@ test('从空库接入、权限、密钥仅一次、星球云签名限额、旧�
   assert(!JSON.stringify(linked).includes(config.appSecret));
   const product = { id: 'subscription', type: 'xboard', name: '星球云订阅', enabled: true, cents: 10000 };
   manage('product', { app: add.app, version: 2, product });
-  manage('toggle', { app: add.app, version: 3, enabled: true });
+  assert.throws(() => manage('toggle', { app: add.app, version: 3, enabled: true }));
+  manage('xpay', {
+    app: add.app,
+    version: 3,
+    xpay: {
+      offerId: '123',
+      env: 0,
+      enabled: true,
+      token: nonce(),
+      liveKey: key(),
+      goods: [{ sku: '1:monthly', productId: 'test', price: 1500, name: '月卡' }],
+    },
+  });
+  manage('toggle', { app: add.app, version: 4, enabled: true });
   function create(cents) {
     const path = '/api/pay-center/create',
       t = String(now()),
       n = nonce(),
-      raw = JSON.stringify({ product: product.id, cents, ref: 'XQ01' });
+      raw = JSON.stringify({ product: product.id, sku: '1:monthly', cents, ref: 'XQ01' });
     return center.business(
       path,
       new Headers({
@@ -328,8 +341,8 @@ test('从空库接入、权限、密钥仅一次、星球云签名限额、旧�
   for (const v of [0, 1.5, 10001, undefined]) assert.throws(() => create(v));
   assert.equal(create(1200).cents, 1200);
   assert.throws(() => create(1300));
-  manage('toggle', { app: add.app, version: 4, enabled: false });
-  assert.throws(() => manage('rotate', { app: add.app, version: 5 }));
+  manage('toggle', { app: add.app, version: 5, enabled: false });
+  assert.throws(() => manage('rotate', { app: add.app, version: 6 }));
   center.db.close();
 });
 import { processRefund } from './refunds.mjs';
@@ -383,7 +396,9 @@ test('平台退款需逐笔验证，不能借用商户绑定，验证不改变�
   assert.equal(admin(center, { ...platform, action: 'list' }).canRefund, true);
   assert.throws(() => admin(center, { ...platform, actor: 7 }));
   assert.throws(() => admin(center, { ...platform, superAdmin: false, refundVerified: true }));
-  assert.throws(() => admin(center, { ...platform, merchant: true, superAdmin: false, refundVerified: true }));
+  assert.throws(() =>
+    admin(center, { ...platform, merchant: true, superAdmin: false, refundVerified: true }),
+  );
   admin(center, { ...platform, refundVerified: true });
   assert.equal(list().orders[0].available, 65);
   assert.throws(() => admin(center, platform));
@@ -495,4 +510,226 @@ test('并发提交同一订单只占用一次退款额度', async (t) => {
   assert.equal(statuses.filter((x) => x === 200).length, 1);
   assert.equal(statuses.filter((x) => x === 409).length, 19);
   assert.equal(list().orders[0].reserved, 35);
+});
+
+test('按商户 V2 切换、星球云及多商户、签名通知和历史渠道隔离', async (t) => {
+  const { signV2 } = await import('./v2.mjs');
+  const center = new Center(':memory:', key());
+  t.after(() => center.db.close());
+  const star = {
+    ...config.apps[0],
+    id: 'xingqiuyun',
+    enabled: false,
+    secret: key(),
+    notifySecret: key(),
+    products: [{ id: 'subscription', name: '星球云', type: 'xboard', cents: 31000, enabled: true }],
+  };
+  center.configure({ ...config, apps: [...config.apps, star] });
+  const old = request(center);
+  const apiV2 = nonce();
+  const opts = {
+    action: 'wechat',
+    superAdmin: true,
+    version: 1,
+    actor: 1,
+    wechat: { apiV2, v2Ip: '192.0.2.10' },
+  };
+  assert.throws(() => admin(center, { ...opts, superAdmin: false }));
+  assert.throws(() => admin(center, { ...opts, wechat: { ...opts.wechat, apiV2: config.apiV3 } }));
+  assert.throws(() => admin(center, { ...opts, wechat: { ...opts.wechat, v2Ip: 'invalid' } }));
+  const result = admin(center, opts);
+  assert(result.apps.every((a) => !a.useV2));
+  assert.equal(result.preview.serial, config.serial);
+  assert(!JSON.stringify(result).includes(config.apiV3));
+  assert(!admin(center, { action: 'list' }).preview);
+  const route = (app, version, enabled = true, superAdmin = true) =>
+    admin(center, { action: 'merchantV2', app, version, enabled, superAdmin, actor: 1 });
+  assert.throws(() => route('a', 2, true, false));
+  route('a', 2);
+  assert.throws(() => route('b', 2));
+  route(star.id, 3);
+  assert(result.v2Ready && result.hasV2Key && !JSON.stringify(result).includes(apiV2));
+  assert.equal(request(center).id, old.id);
+  assert.equal(request(center).channel, 'jsapi');
+  admin(center, { action: 'toggle', app: star.id, version: 4, enabled: true });
+  assert.throws(() => route(star.id, 5, false));
+  const path = '/api/pay-center/create';
+  function create(cents) {
+    const raw = JSON.stringify({ ref: 'r', product: 'subscription', cents, sku: '1:month_price' });
+    const n = nonce(),
+      ts = String(now());
+    return center.business(
+      path,
+      new Headers({
+        'x-app': star.id,
+        'x-time': ts,
+        'x-nonce': n,
+        'x-signature': mac(star.secret, 'POST', path, star.id, ts, n, raw),
+      }),
+      raw,
+    );
+  }
+  assert.throws(() => create(31001));
+  const o = create(1500);
+  assert.throws(() => create(1501));
+  assert.equal(o.channel, 'jsapi_v2');
+  assert.equal(request(center, 'a', 'next').channel, 'jsapi_v2');
+  assert.equal(request(center, 'b', 'next').channel, 'jsapi');
+  route('a', 5, false);
+  assert.equal(request(center, 'a', 'next').channel, 'jsapi_v2');
+  assert.equal(request(center, 'a', 'after').channel, 'jsapi');
+  const c = center.config();
+  const base = {
+    return_code: 'SUCCESS',
+    result_code: 'SUCCESS',
+    appid: c.appid,
+    mch_id: c.mchid,
+    nonce_str: nonce(),
+    trade_type: 'JSAPI',
+  };
+  const paid = { ...base, total_fee: '1500', transaction_id: '81234567', out_trade_no: o.id };
+  function xml(d) {
+    return (
+      '<xml>' +
+      Object.entries({ ...d, sign: signV2(d, apiV2) })
+        .map(([k, v]) => '<' + k + '><![CDATA[' + v + ']]></' + k + '>')
+        .join('') +
+      '</xml>'
+    );
+  }
+  const real = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = real;
+  });
+  globalThis.fetch = async (url, options) => {
+    if (url.startsWith('https://api.weixin.qq.com/sns/')) return Response.json({ openid: 'test' });
+    assert.match(options.body, /<sign>[A-F0-9]{32}<\/sign>/);
+    if (url.endsWith('/orderquery')) return new Response(xml({ ...paid, trade_state: 'SUCCESS' }));
+    assert(url.endsWith('/unifiedorder'));
+    assert(options.body.includes('<notify_url>https://example.com/api/pay-center/notify/v2/5</notify_url>'));
+    assert(options.body.includes('<total_fee>1500</total_fee>'));
+    return new Response(xml({ ...base, prepay_id: 'wx123' }));
+  };
+  const { payment: p } = await center.checkout({ scene: o.scene, code: 'test' }, true);
+  assert.equal(p.signType, 'MD5');
+  const { paySign, ...fields } = p;
+  assert.equal(paySign, signV2({ ...fields, appId: c.appid }, apiV2));
+  assert.equal((await center.gateway.query(c, o)).amount.total, 1500);
+  const app = server(center, key());
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  t.after(() => app.close());
+  const notify = (body) =>
+    real('http://127.0.0.1:' + app.address().port + '/api/pay-center/notify/v2/5', { method: 'POST', body });
+  for (const body of [
+    xml({ ...paid, total_fee: '1' }),
+    xml({ ...paid, mch_id: '1' }),
+    xml({ ...paid, fee_type: 'USD' }),
+    xml(paid).replace('1500', '1600'),
+    xml(paid).replace('<xml>', '<xml><appid>other</appid>'),
+    '<!DOCTYPE xml>' + xml(paid),
+  ]) {
+    assert(!(await notify(body)).ok);
+  }
+  assert.equal(center.get('SELECT tx FROM orders WHERE id=?', o.id).tx, null);
+  const responses = await Promise.all(Array.from({ length: 10 }, () => notify(xml(paid))));
+  for (const r of responses) assert.match(await r.text(), /<return_code>SUCCESS/);
+  assert.equal(center.get("SELECT count(*) AS n FROM audit WHERE event='payment.confirmed'").n, 1);
+  assert.equal(center.get('SELECT tx FROM orders WHERE id=?', o.id).tx, paid.transaction_id);
+  assert(!(await notify(xml({ ...paid, transaction_id: '12345' }))).ok);
+});
+
+test('旧版全局配置仅由原有商户继承，切换后旧订单和凭据不变', () => {
+  const center = new Center(':memory:', key());
+  center.configure({ ...config, useV2: true, apiV2: nonce(), v2Ip: '192.0.2.1' });
+  assert.equal(request(center).channel, 'jsapi_v2');
+  const added = admin(center, {
+    action: 'add',
+    actor: 1,
+    superAdmin: true,
+    version: 1,
+    app: 'new',
+    name: 'new',
+    callback: 'https://example.com/new',
+  });
+  assert.equal(added.apps.find((a) => a.id === 'new').useV2, false);
+  const old = center.config(1);
+  admin(center, { action: 'merchantV2', actor: 1, superAdmin: true, version: 2, app: 'a', enabled: false });
+  assert.equal(request(center).channel, 'jsapi_v2');
+  assert.equal(request(center, 'a', 'second').channel, 'jsapi');
+  assert.equal(request(center, 'b').channel, 'jsapi_v2');
+  assert.equal(center.config().apiV2, old.apiV2);
+  assert.equal(center.config(1).apps[0].useV2, true);
+  center.db.close();
+});
+
+test('V2 未配置不能启用，旧页面全局切换请求不生效', () => {
+  const center = new Center(':memory:', key());
+  center.configure(config);
+  const opts = { superAdmin: true, actor: 1, version: 1, app: 'a' };
+  assert.throws(() => admin(center, { ...opts, action: 'merchantV2', enabled: true }), { status: 422 });
+  assert.throws(() => admin(center, { ...opts, action: 'wechat', wechat: { useV2: true } }), { status: 409 });
+  assert.equal(center.config().version, 1);
+  center.db.close();
+});
+
+test('按商户分页，限制每页数量并保持倒序', () => {
+  const center = new Center(':memory:', key());
+  center.configure(config);
+  for (let n = 0; n < 23; n++) request(center, 'a', 'r' + n);
+  request(center, 'b', 'other');
+  const list = (offset, pageSize) => admin(center, { action: 'list', app: 'a', offset, pageSize });
+  assert.equal(list(0, 10).stats.total, 23);
+  assert.equal(list(0, 10).orders.length, 10);
+  assert.equal(list(10, 10).orders[0].ref, 'r12');
+  assert.deepEqual(
+    list(20, 10).orders.map((o) => o.ref),
+    ['r2', 'r1', 'r0'],
+  );
+  assert.equal(list(0, 50).orders.length, 23);
+  assert.equal(list(0).pageSize, 25);
+  assert.throws(() => list(0, 1000));
+  assert.throws(() => list(-1, 10));
+  center.db.close();
+});
+
+test('北京时间跨月分页及扣除退款，外部退款不重复扣减', () => {
+  const center = new Center(':memory:', key());
+  center.configure(config);
+  const boundary = Date.parse('2027-01-01T00:00:00+08:00') / 1000;
+  const list = (month, offset = 0) =>
+    admin(center, { action: 'list', app: 'a', month, offset, pageSize: 10 });
+  for (let i = 0; i < 14; i++) {
+    const o = request(center, 'a', 't' + i);
+    center.run(
+      'UPDATE orders SET expires=?,paid=?,tx=?,leftFee=?,xenv=? WHERE id=?',
+      boundary + 600,
+      i === 13 ? null : i === 0 ? boundary - 1 : boundary,
+      i === 13 ? null : String(i),
+      i === 2 ? 60 : null,
+      i === 3 ? 1 : 0,
+      o.id,
+    );
+    if (i === 1 || i === 2 || i === 4 || i === 5)
+      center.run(
+        'INSERT INTO refunds(id,orderId,actor,cents,state,created) VALUES(?,?,?,?,?,?)',
+        nonce(),
+        o.id,
+        1,
+        i === 2 ? 40 : 100,
+        i === 4 ? 'FAILED' : i === 5 ? 'PROCESSING' : 'SUCCESS',
+        boundary + 3600000,
+      );
+  }
+  assert.equal(list('2026-12').stats.cents, 100);
+  const j = list('2027-01');
+  assert.equal(j.stats.total, 13);
+  assert.equal(j.stats.paid, 10);
+  assert.equal(j.stats.cents, 960);
+  assert.equal(j.stats.pending, 10);
+  assert.equal(list('2027-01', 10).orders.length, 3);
+  assert.equal(list('2027-01', 10).stats.cents, 960);
+  assert.equal(list('').stats.cents, 1060);
+  assert.equal(list('2027-02').stats.cents, 0);
+  assert.throws(() => list('2026-13'));
+  center.db.close();
 });

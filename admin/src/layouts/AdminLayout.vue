@@ -1,5 +1,5 @@
 <template>
-  <div class="shell" :class="{ collapsed, 'collection-shell': route.path === '/finance/collections', 'collection-open': collectionOpen }" @keydown.esc="collectionOpen = false">
+  <div class="shell" :class="{ collapsed, 'collection-shell': route.path.startsWith('/finance/collections'), 'collection-open': collectionOpen }" @keydown.esc="collectionOpen = false">
     <button v-if="collectionOpen" class="collection-mask" aria-label="关闭菜单" @click="collectionOpen = false"></button>
     <aside class="sidebar">
       <div
@@ -126,7 +126,7 @@
     <div class="main" :class="{ 'has-tabs': tabs.length }">
       <div class="main-chrome">
         <header class="header">
-          <button v-if="route.path === '/finance/collections'" class="btn collection-nav" :aria-expanded="collectionOpen" @click="collectionOpen = !collectionOpen">菜单</button>
+          <button v-if="route.path.startsWith('/finance/collections')" class="btn collection-nav" :aria-expanded="collectionOpen" @click="collectionOpen = !collectionOpen">菜单</button>
           <div class="crumb">
             <small>{{ route.meta.crumb }}</small>
             <strong>{{ route.meta.title }}</strong>
@@ -237,7 +237,7 @@
           <button type="button" class="link" @click="dismissSetup">本次不再提示</button>
         </div>
         <router-view v-slot="{ Component, route: viewRoute }">
-          <keep-alive :max="24">
+          <keep-alive :max="24" exclude="FinanceCollections">
             <component
               :is="Component"
               v-if="Component"
@@ -380,7 +380,12 @@ const menuSource = [
     ],
   },
   {
-    key: 'collections', label: '支付中心', icon: 'receipt', to: '/finance/collections', perm: ['finance.collections','finance.merchantRefund'],
+    key: 'collections', label: '支付中心', icon: 'receipt',
+    children: [
+      { to: '/finance/collections/settings', label: '支付配置', icon: 'gear', perm: 'finance.collections', superOnly: true },
+      { to: '/finance/collections', label: '订单中心', icon: 'receipt', perm: ['finance.collections','finance.merchantRefund'] },
+      { to: '/finance/collections/merchants', label: '商户管理', icon: 'users', perm: 'finance.collections' },
+    ],
   },
   {
     key: 'finance',
@@ -435,7 +440,7 @@ const menus = computed(() => {
   return menuSource
   .map((group) => {
     if (!group.children) return !group.perm || allow(profile.value, group.perm) ? group : null;
-    const children = group.children.filter((item) => allow(profile.value, item.perm) && !(item.hideIf && allow(profile.value, item.hideIf)));
+    const children = group.children.filter((item) => (!item.superOnly || profile.value?.isSuper) && allow(profile.value, item.perm) && !(item.hideIf && allow(profile.value, item.hideIf)));
     return children.length ? { ...group, children } : null;
   })
   .filter(Boolean);

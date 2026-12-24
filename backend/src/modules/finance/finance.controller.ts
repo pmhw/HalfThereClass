@@ -50,7 +50,7 @@ export class FinanceAdminController {
       .map(({id, name, username}) => ({id, name, username})) : [];
     if (body?.action === 'bindOwner' && body.owner !== null && !operators.some(a=>a.id===body.owner))
       throw new BadRequestException('请先为独立商户账号分配商户退款权限');
-    if (!superAdmin && ['add', 'rotate', 'wechat'].includes(body?.action)) throw new ForbiddenException('仅超级管理员可管理支付凭据');
+    if (!superAdmin && ['add', 'rotate', 'wechat', 'xpay', 'merchantV2'].includes(body?.action)) throw new ForbiddenException('仅超级管理员可管理支付凭据');
     const token = process.env.PAY_CENTER_TOKEN;
     if (!token) throw new ServiceUnavailableException('支付中心尚未配置，请联系管理员');
     try {
@@ -65,8 +65,12 @@ export class FinanceAdminController {
       if (result.status === 400 && body.action === 'refund') throw new BadRequestException('金额必须大于零且不能超过剩余可退金额');
       if (result.status === 409 && body.action === 'refund') throw new BadRequestException('订单金额或退款状态已变化，请刷新后核对');
       if (result.status === 409 && body.action === 'bindOwner') throw new BadRequestException('账号已绑定其他商户或记录已变化，请刷新核对');
+      if (result.status === 400 && body.action === 'xpay') throw new BadRequestException('请核对虚拟支付凭据、套餐编号、道具 ID 和价格，启用时需完整配置');
+      if (result.status === 422 && body.action === 'merchantV2') throw new BadRequestException(body.enabled ? '请先配置 API v2 密钥和出口 IPv4' : '虚拟支付尚未启用，请先暂停星球云收款再关闭 V2');
+      if (result.status === 422 && body.app === 'xingqiuyun') throw new BadRequestException('请先启用星球云虚拟支付');
       if (result.status === 422) throw new BadRequestException('请先配置微信收款账户');
-      if (result.status === 400 && body.action === 'wechat') throw new BadRequestException('请核对微信商户号、证书、公钥 ID 和密钥格式');
+      if (result.status === 409 && body.action === 'wechat') throw new BadRequestException('配置已变化，请刷新后重试');
+      if (result.status === 400 && body.action === 'wechat') throw new BadRequestException('请核对微信商户号、证书、公钥 ID、出口 IPv4 和各版本独立密钥格式');
       if (result.status === 400 && body.action === 'add') throw new BadRequestException('请核对商户编号和公网 HTTPS 通知地址，星球云请使用 Duixiao 支付方式的回调地址');
       if (result.status === 409) throw new BadRequestException('记录已有变化，请刷新后再操作');
       if (result.status === 400) throw new BadRequestException('请检查商品编号、业务类型、名称和金额');

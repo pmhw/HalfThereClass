@@ -82,6 +82,13 @@ export function onboard(center, c, input) {
   if (action === 'wechat') {
     const w = input.wechat;
     check(w && typeof w === 'object');
+    check(w.useV2 === undefined, 409);
+    for (const key of ['apiV2', 'v2Ip']) {
+      if (w[key]) {
+        check(typeof w[key] === 'string');
+        c[key] = w[key].trim();
+      }
+    }
     for (const field of [
       'mchid',
       'appSecret',

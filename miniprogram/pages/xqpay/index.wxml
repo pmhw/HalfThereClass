@@ -3,7 +3,7 @@
  <view class="panel">
   <block wx:if="{{name}}"><view>{{name}}</view><view class="amount">¥{{amount}}</view></block>
   <view class="hint" aria-live="polite">{{message}}</view>
-  <button wx:if="{{name && !checking && !paid}}" loading="{{busy}}" disabled="{{busy}}" bindtap="pay">微信支付 ¥{{amount}}</button>
+  <button wx:if="{{name && !checking && !paid}}" loading="{{busy}}" disabled="{{busy}}" bindtap="pay">{{virtual ? '立即支付' : '微信支付'}} ¥{{amount}}</button>
   <button wx:elif="{{!paid && !busy && sceneValid}}" bindtap="refresh">查询订单状态</button>
  </view>
  <view class="hint">如订单来源或金额有误，请退出并联系订单商户。</view>
